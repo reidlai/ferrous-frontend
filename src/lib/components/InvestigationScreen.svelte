@@ -1,6 +1,7 @@
 <script lang="ts">
 	import HitlProposalCard from '$lib/components/HitlProposalCard.svelte';
 	import ThoughtAccordion from '$lib/components/ThoughtAccordion.svelte';
+	import { copilotStore, createCopilotStore } from '$lib/stores/copilot.svelte';
 	import {
 		createInvestigationStore,
 		formatBrl,
@@ -11,16 +12,61 @@
 	interface InvestigationScreenProps {
 		sessionStore?: typeof session;
 		store?: ReturnType<typeof createInvestigationStore>;
+		copilot?: ReturnType<typeof createCopilotStore>;
 		fetcher?: typeof fetch;
 	}
 
 	let {
 		sessionStore = session,
 		store = investigationStore,
+		copilot = copilotStore,
 		fetcher
 	}: InvestigationScreenProps = $props();
 
 	const activeOrder = $derived(store.activeOrder);
+	let queryInput = $state<string>('');
+
+	const activeMessages = $derived(activeOrder ? copilot.messagesFor(activeOrder.orderId) : []);
+	const combinedThoughts = $derived(
+		activeOrder
+			? [...activeOrder.thoughts, ...copilot.extraThoughtsFor(activeOrder.orderId)]
+			: []
+	);
+	const combinedToolCalls = $derived(
+		activeOrder
+			? [...activeOrder.toolCalls, ...copilot.extraToolCallsFor(activeOrder.orderId)]
+			: []
+	);
+	const slashSuggestions = $derived.by(() => {
+		const trimmed = queryInput.trimStart();
+		if (!trimmed.startsWith('/')) return [];
+		const token = trimmed.slice(1).split(/\s+/)[0].toLowerCase();
+		return copilot.skills.filter((s) => s.name.toLowerCase().includes(token));
+	});
+
+	async function handleQuerySubmit(event: SubmitEvent) {
+		event.preventDefault();
+		if (!activeOrder || !queryInput.trim() || copilot.isSubmitting) return;
+		const text = queryInput.trim();
+		queryInput = '';
+		await copilot.submitQuery(activeOrder, text, sessionStore.token, { fetcher });
+	}
+
+	async function handleRunSkill(skillName: string, slashCommand: string) {
+		if (!activeOrder || copilot.isSubmitting) return;
+		queryInput = '';
+		await copilot.submitQuery(
+			activeOrder,
+			`${slashCommand} analyze order ${activeOrder.orderId}`,
+			sessionStore.token,
+			{ skill: skillName, fetcher }
+		);
+	}
+
+	function handleSelectOrder(orderId: string) {
+		copilot.abort();
+		store.selectOrder(orderId);
+	}
 
 	function formatShortDate(iso?: string | null): string {
 		if (!iso) return 'Pending';
@@ -85,7 +131,7 @@
 						type="button"
 						data-testid="queue-order-{order.orderId}"
 						aria-current={isSelected ? 'true' : undefined}
-						onclick={() => store.selectOrder(order.orderId)}
+						onclick={() => handleSelectOrder(order.orderId)}
 						class="w-full rounded-lg border px-2.5 py-2 text-left transition {isSelected
 							? 'border-amber-500/50 bg-zinc-900 text-zinc-50'
 							: 'border-zinc-800/80 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'}"
@@ -396,7 +442,129 @@
 				{activeOrder.copilotSummary}
 			</div>
 
-			<ThoughtAccordion thoughts={activeOrder.thoughts} toolCalls={activeOrder.toolCalls} />
+			<!-- Quick Skill Pills (/v1/skills) -->
+			<div data-testid="copilot-skills-bar" class="flex flex-wrap gap-1.5">
+				{#each copilot.skills as skill (skill.name)}
+					<button
+						type="button"
+						data-testid="skill-pill-{skill.name}"
+						title={skill.description}
+						disabled={copilot.isSubmitting}
+						onclick={() => handleRunSkill(skill.name, skill.slashCommand)}
+						class="rounded-md border border-purple-500/30 bg-purple-500/10 px-2 py-1 font-mono text-[10px] text-purple-200 transition hover:border-purple-400/60 hover:bg-purple-500/20 disabled:opacity-50"
+					>
+						{skill.slashCommand}
+					</button>
+				{/each}
+			</div>
+
+			<!-- Interactive Chat Transcript -->
+			{#if activeMessages.length > 0}
+				<div
+					data-testid="copilot-chat-transcript"
+					aria-live="polite"
+					class="max-h-56 space-y-2 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-950/70 p-2.5"
+				>
+					{#each activeMessages as msg (msg.id)}
+						<div
+							data-testid="copilot-msg-{msg.role}"
+							class="rounded-md px-2.5 py-2 text-xs leading-relaxed {msg.role === 'user'
+								? 'ml-4 border border-zinc-700/80 bg-zinc-900 text-zinc-100'
+								: 'mr-2 border border-purple-500/25 bg-purple-950/20 text-zinc-200'}"
+						>
+							<div class="mb-1 flex items-center justify-between gap-2 font-mono text-[10px] text-zinc-500">
+								<span class="uppercase">{msg.role === 'user' ? 'Operator' : 'Copilot'}</span>
+								<div class="flex items-center gap-1.5">
+									{#if msg.skillUsed}
+										<span class="rounded bg-purple-500/20 px-1.5 py-0.5 text-purple-300">
+											/{msg.skillUsed}
+										</span>
+									{/if}
+									{#if typeof msg.latencyMs === 'number'}
+										<span>{msg.latencyMs}ms</span>
+									{/if}
+								</div>
+							</div>
+							<p>{msg.content}</p>
+						</div>
+					{/each}
+				</div>
+			{/if}
+
+			{#if copilot.errorMessage}
+				<div
+					role="alert"
+					data-testid="copilot-query-error"
+					class="rounded-md border border-red-500/40 bg-red-950/40 px-2.5 py-1.5 text-[11px] text-red-200"
+				>
+					{copilot.errorMessage}
+				</div>
+			{/if}
+
+			<!-- Interactive Query & Slash-Command Composer -->
+			<div class="relative">
+				{#if slashSuggestions.length > 0}
+					<ul
+						data-testid="copilot-slash-menu"
+						aria-label="Available Copilot Skills"
+						class="mb-1.5 divide-y divide-zinc-800 rounded-lg border border-zinc-700 bg-zinc-900 shadow-xl"
+					>
+						{#each slashSuggestions as suggestion (suggestion.name)}
+							<li>
+								<button
+									type="button"
+									data-testid="slash-option-{suggestion.name}"
+									onclick={() => handleRunSkill(suggestion.name, suggestion.slashCommand)}
+									class="w-full px-2.5 py-2 text-left transition hover:bg-zinc-800"
+								>
+									<p class="font-mono text-[11px] font-semibold text-purple-300">
+										{suggestion.slashCommand}
+									</p>
+									<p class="mt-0.5 truncate text-[10px] text-zinc-400">
+										{suggestion.description}
+									</p>
+								</button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+
+				<form
+					data-testid="copilot-query-form"
+					onsubmit={handleQuerySubmit}
+					class="flex items-center gap-1.5"
+				>
+					<input
+						type="text"
+						data-testid="copilot-query-input"
+						bind:value={queryInput}
+						placeholder="Ask Copilot or type /skill..."
+						aria-label="Ask Copilot or invoke a skill"
+						class="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-purple-500 focus:outline-none"
+					/>
+					{#if copilot.isSubmitting}
+						<button
+							type="button"
+							data-testid="copilot-stop-btn"
+							onclick={() => copilot.abort()}
+							class="shrink-0 rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-2 font-mono text-[11px] font-semibold text-red-200 transition hover:bg-red-500/25"
+						>
+							Stop
+						</button>
+					{:else}
+						<button
+							type="submit"
+							data-testid="copilot-send-btn"
+							disabled={!queryInput.trim()}
+							class="shrink-0 rounded-lg bg-purple-600 px-3 py-2 font-mono text-[11px] font-semibold text-white transition hover:bg-purple-500 disabled:opacity-40"
+						>
+							Send
+						</button>
+					{/if}
+				</form>
+			</div>
+
+			<ThoughtAccordion thoughts={combinedThoughts} toolCalls={combinedToolCalls} />
 
 			<HitlProposalCard
 				proposal={activeOrder.proposal}

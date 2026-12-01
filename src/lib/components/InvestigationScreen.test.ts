@@ -223,4 +223,43 @@ describe('InvestigationScreen', () => {
 		expect(screen.getByTestId('itemized-goods-list')).toHaveTextContent('small_appliances');
 		expect(screen.getByTestId('itemized-goods-list')).toHaveTextContent('Curitiba/PR');
 	});
+
+	it('submits interactive Copilot messages and skill pills to POST /v1/chat/messages with slash autocomplete', async () => {
+		const mockFetch = vi.fn().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					order_id: 'OL-94821-SP',
+					reply: '[Skill: /order-investigation] Carrier scan stalled in Cajamar.',
+					skill_used: 'order-investigation',
+					mode: 'llm',
+					latency_ms: 14,
+					thought_steps: [],
+					tool_calls: []
+				}),
+				{ status: 200, headers: { 'Content-Type': 'application/json' } }
+			)
+		) as unknown as typeof fetch;
+
+		render(InvestigationScreen, { props: { sessionStore, store, fetcher: mockFetch } });
+
+		// Skill pills rendered
+		expect(screen.getByTestId('skill-pill-order-investigation')).toHaveTextContent('/order-investigation');
+		expect(screen.getByTestId('skill-pill-courtesy-credit')).toHaveTextContent('/courtesy-credit');
+		expect(screen.getByTestId('skill-pill-carrier-escalation')).toHaveTextContent('/carrier-escalation');
+
+		// Typing "/" reveals slash-command menu
+		const input = screen.getByTestId('copilot-query-input');
+		await fireEvent.input(input, { target: { value: '/cour' } });
+		expect(screen.getByTestId('copilot-slash-menu')).toBeInTheDocument();
+		expect(screen.getByTestId('slash-option-courtesy-credit')).toBeInTheDocument();
+
+		// Clicking a skill pill dispatches POST /v1/chat/messages and renders transcript
+		await fireEvent.click(screen.getByTestId('skill-pill-order-investigation'));
+		const transcript = await screen.findByTestId('copilot-chat-transcript');
+		expect(transcript).toHaveTextContent('Carrier scan stalled in Cajamar.');
+		expect(mockFetch).toHaveBeenCalledWith(
+			'/v1/chat/messages',
+			expect.objectContaining({ method: 'POST' })
+		);
+	});
 });
