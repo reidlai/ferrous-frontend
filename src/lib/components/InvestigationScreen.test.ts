@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$app/navigation', () => ({
@@ -256,7 +256,9 @@ describe('InvestigationScreen', () => {
 		// Clicking a skill pill dispatches POST /v1/chat/messages and renders transcript
 		await fireEvent.click(screen.getByTestId('skill-pill-order-investigation'));
 		const transcript = await screen.findByTestId('copilot-chat-transcript');
-		expect(transcript).toHaveTextContent('Carrier scan stalled in Cajamar.');
+		await waitFor(() => {
+			expect(transcript).toHaveTextContent('Carrier scan stalled in Cajamar.');
+		});
 		expect(mockFetch).toHaveBeenCalledWith(
 			'/v1/chat/messages',
 			expect.objectContaining({ method: 'POST' })
