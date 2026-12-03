@@ -88,6 +88,32 @@ export async function fetchCopilotSkills(
 	}));
 }
 
+/** Client budget slightly above ferrous-agent LIVE_LLM_TIMEOUT (25s) so the UI clears if the proxy stalls. */
+export const COPILOT_QUERY_TIMEOUT_MS = 32_000;
+
+function mergeAbortSignals(
+	external: AbortSignal | undefined,
+	timeoutMs: number
+): { signal: AbortSignal; clear: () => void } {
+	const controller = new AbortController();
+	const onExternalAbort = () => controller.abort();
+	if (external) {
+		if (external.aborted) {
+			controller.abort();
+		} else {
+			external.addEventListener('abort', onExternalAbort, { once: true });
+		}
+	}
+	const timer = setTimeout(() => controller.abort(), timeoutMs);
+	return {
+		signal: controller.signal,
+		clear: () => {
+			clearTimeout(timer);
+			if (external) external.removeEventListener('abort', onExternalAbort);
+		}
+	};
+}
+
 export async function sendCopilotQuery(
 	payload: CopilotQueryPayload,
 	fetcher: typeof fetch = (...args) => globalThis.fetch(...args),
@@ -98,28 +124,50 @@ export async function sendCopilotQuery(
 		throw new Error('Query prompt cannot be empty.');
 	}
 
-	const response = await fetcher('/v1/chat/messages', {
-		method: 'POST',
-		headers: {
-			'Content-Type': 'application/json',
-			...authHeaders(payload.token)
-		},
-		body: JSON.stringify({
-			order_id: payload.order.orderId,
-			prompt,
-			messages: payload.messages ?? [],
-			skill: payload.skill ?? null,
-			order_context: {
-				orderStatus: payload.order.orderStatus ?? 'shipped',
-				slaBadgeText: payload.order.slaBadgeText,
-				carrier: payload.order.carrier,
-				route: payload.order.route,
-				customerName: payload.order.customerName,
-				customerLtvBrl: payload.order.customerLtvBrl
-			}
-		}),
-		signal
-	});
+	const proposedCreditBrl =
+		typeof payload.order.proposal?.amountBrl === 'number' &&
+		Number.isFinite(payload.order.proposal.amountBrl) &&
+		payload.order.proposal.amountBrl > 0
+			? payload.order.proposal.amountBrl
+			: undefined;
+
+	const { signal: mergedSignal, clear } = mergeAbortSignals(signal, COPILOT_QUERY_TIMEOUT_MS);
+	let response: Response;
+	try {
+		response = await fetcher('/v1/chat/messages', {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json',
+				...authHeaders(payload.token)
+			},
+			body: JSON.stringify({
+				order_id: payload.order.orderId,
+				prompt,
+				messages: payload.messages ?? [],
+				skill: payload.skill ?? null,
+				order_context: {
+					orderStatus: payload.order.orderStatus ?? 'shipped',
+					slaBadgeText: payload.order.slaBadgeText,
+					carrier: payload.order.carrier,
+					route: payload.order.route,
+					customerName: payload.order.customerName,
+					customerLtvBrl: payload.order.customerLtvBrl,
+					...(proposedCreditBrl !== undefined ? { proposedCreditBrl } : {})
+				}
+			}),
+			signal: mergedSignal
+		});
+	} catch (err) {
+		clear();
+		if (mergedSignal.aborted && !(signal?.aborted)) {
+			throw new Error(
+				`Copilot query timed out after ${Math.round(COPILOT_QUERY_TIMEOUT_MS / 1000)}s. Try again or stop the turn.`,
+				{ cause: err }
+			);
+		}
+		throw err;
+	}
+	clear();
 
 	if (!response.ok) {
 		let message = `Copilot query failed (${response.status})`;

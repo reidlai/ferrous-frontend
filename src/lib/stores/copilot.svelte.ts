@@ -138,7 +138,21 @@ export function createCopilotStore() {
 				if (controller.signal.aborted) {
 					return false;
 				}
-				errorMessage = err instanceof Error ? err.message : 'Copilot query failed.';
+				const message = err instanceof Error ? err.message : 'Copilot query failed.';
+				errorMessage = message;
+				const timedOutAssistant: CopilotMessage = {
+					id: `msg-a-${msgCounter++}`,
+					role: 'assistant',
+					content: message.includes('timed out')
+						? 'The live assistant did not respond in time. Try again, or ask about the HITL credit amount on this order.'
+						: `Copilot could not complete that turn: ${message}`,
+					skillUsed: options.skill ?? null,
+					timestamp: new Date().toISOString()
+				};
+				messagesByOrder[order.orderId] = [
+					...(messagesByOrder[order.orderId] ?? []),
+					timedOutAssistant
+				];
 				return false;
 			} finally {
 				if (activeController === controller) {

@@ -250,7 +250,7 @@ describe('InvestigationScreen', () => {
 	});
 
 	it('keeps query sticky at bottom, hides skills until /, and runs slash skills without Thought/HITL in the sidecar', async () => {
-		const mockFetch = vi.fn().mockResolvedValue(
+		const mockFetchFn = vi.fn().mockResolvedValue(
 			new Response(
 				JSON.stringify({
 					order_id: 'OL-94821-SP',
@@ -263,7 +263,8 @@ describe('InvestigationScreen', () => {
 				}),
 				{ status: 200, headers: { 'Content-Type': 'application/json' } }
 			)
-		) as unknown as typeof fetch;
+		);
+		const mockFetch = mockFetchFn as unknown as typeof fetch;
 
 		render(InvestigationScreen, { props: { sessionStore, store, fetcher: mockFetch } });
 
@@ -289,10 +290,15 @@ describe('InvestigationScreen', () => {
 		await waitFor(() => {
 			expect(transcript).toHaveTextContent('Carrier scan stalled in Cajamar.');
 		});
-		expect(mockFetch).toHaveBeenCalledWith(
+		expect(mockFetchFn).toHaveBeenCalledWith(
 			'/v1/chat/messages',
 			expect.objectContaining({ method: 'POST' })
 		);
+		const init = mockFetchFn.mock.calls[0]?.[1] as RequestInit;
+		const body = JSON.parse(String(init.body)) as {
+			order_context?: { proposedCreditBrl?: number };
+		};
+		expect(body.order_context?.proposedCreditBrl).toBeGreaterThan(0);
 	});
 
 	it('shows a clear in-progress Copilot working indicator while a skill turn is in flight', async () => {
