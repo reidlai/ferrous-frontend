@@ -80,6 +80,9 @@ const DEFAULT_OLIST_ORDERS: OrderCase[] = [
 				paymentValueBrl: 100.0
 			}
 		],
+		goodsSubtotalBrl: 1338.0,
+		freightTotalBrl: 44.3,
+		orderTotalBrl: 1382.3,
 		reviewOriginalPt:
 			'Comprei a cafeteira para o aniversário da minha mãe e já passou mais de uma semana do prazo prometido. O rastreamento travou em Cajamar e ninguém responde no suporte.',
 		reviewTranslatedEn:

@@ -2,6 +2,7 @@
 	import HitlProposalCard from '$lib/components/HitlProposalCard.svelte';
 	import ThoughtAccordion from '$lib/components/ThoughtAccordion.svelte';
 	import { copilotStore, createCopilotStore } from '$lib/stores/copilot.svelte';
+	import { computeOrderFinancials } from '$lib/api/orders';
 	import {
 		createInvestigationStore,
 		formatBrl,
@@ -25,6 +26,27 @@
 
 	const activeOrder = $derived(store.activeOrder);
 	let queryInput = $state<string>('');
+
+	const orderFinancials = $derived.by(() => {
+		if (!activeOrder) {
+			return { goodsSubtotalBrl: 0, freightTotalBrl: 0, orderTotalBrl: 0 };
+		}
+		const fromItems = computeOrderFinancials(activeOrder.items ?? []);
+		return {
+			goodsSubtotalBrl:
+				typeof activeOrder.goodsSubtotalBrl === 'number'
+					? activeOrder.goodsSubtotalBrl
+					: fromItems.goodsSubtotalBrl,
+			freightTotalBrl:
+				typeof activeOrder.freightTotalBrl === 'number'
+					? activeOrder.freightTotalBrl
+					: fromItems.freightTotalBrl,
+			orderTotalBrl:
+				typeof activeOrder.orderTotalBrl === 'number'
+					? activeOrder.orderTotalBrl
+					: fromItems.orderTotalBrl
+		};
+	});
 
 	const activeMessages = $derived(activeOrder ? copilot.messagesFor(activeOrder.orderId) : []);
 	const combinedThoughts = $derived(
@@ -325,6 +347,40 @@
 							{/each}
 						</tbody>
 					</table>
+				</div>
+
+				<!-- Order Total: merchandise + freight grand total (reconciles with payment legs) -->
+				<div
+					data-testid="order-total-card"
+					class="mt-2 rounded-lg border border-zinc-700 bg-zinc-950/80 px-3.5 py-3"
+				>
+					<div class="flex flex-wrap items-end justify-between gap-3">
+						<div>
+							<p class="font-mono text-[10px] tracking-wider text-zinc-400 uppercase">
+								Order Total
+							</p>
+							<p
+								data-testid="order-total-value"
+								class="mt-1 font-mono text-lg font-semibold text-emerald-300"
+							>
+								{formatBrl(orderFinancials.orderTotalBrl)}
+							</p>
+						</div>
+						<dl class="flex flex-wrap gap-x-5 gap-y-1 font-mono text-[11px] text-zinc-400">
+							<div class="flex items-baseline gap-1.5">
+								<dt>Merchandise</dt>
+								<dd data-testid="order-goods-subtotal" class="text-zinc-200">
+									{formatBrl(orderFinancials.goodsSubtotalBrl)}
+								</dd>
+							</div>
+							<div class="flex items-baseline gap-1.5">
+								<dt>Freight</dt>
+								<dd data-testid="order-freight-total" class="text-zinc-200">
+									{formatBrl(orderFinancials.freightTotalBrl)}
+								</dd>
+							</div>
+						</dl>
+					</div>
 				</div>
 			</div>
 
