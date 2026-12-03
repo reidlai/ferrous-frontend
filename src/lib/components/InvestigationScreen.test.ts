@@ -294,4 +294,48 @@ describe('InvestigationScreen', () => {
 			expect.objectContaining({ method: 'POST' })
 		);
 	});
+
+	it('shows a clear in-progress Copilot working indicator while a skill turn is in flight', async () => {
+		let resolveFetch!: (value: Response) => void;
+		const pendingResponse = new Promise<Response>((resolve) => {
+			resolveFetch = resolve;
+		});
+		const mockFetch = vi.fn(() => pendingResponse) as unknown as typeof fetch;
+
+		render(InvestigationScreen, { props: { sessionStore, store, fetcher: mockFetch } });
+
+		const input = screen.getByTestId('copilot-query-input');
+		await fireEvent.input(input, { target: { value: '/courtesy' } });
+		await fireEvent.click(screen.getByTestId('slash-option-courtesy-credit'));
+
+		const working = await screen.findByTestId('copilot-working-indicator');
+		expect(working).toHaveTextContent('/courtesy-credit');
+		expect(screen.getByTestId('copilot-working-label')).toHaveTextContent('Working on');
+		expect(screen.getByTestId('copilot-stop-btn')).toBeInTheDocument();
+		expect(screen.getByTestId('copilot-query-input')).toBeDisabled();
+		expect(screen.getByTestId('copilot-chat-scroll')).toHaveAttribute('aria-busy', 'true');
+
+		resolveFetch(
+			new Response(
+				JSON.stringify({
+					order_id: 'OL-94821-SP',
+					reply: 'Courtesy credit R$ 29,80 is ready — click Approve on the canvas before money moves.',
+					skill_used: 'courtesy-credit',
+					mode: 'llm',
+					latency_ms: 42,
+					thought_steps: [],
+					tool_calls: []
+				}),
+				{ status: 200, headers: { 'Content-Type': 'application/json' } }
+			)
+		);
+
+		await waitFor(() => {
+			expect(screen.queryByTestId('copilot-working-indicator')).not.toBeInTheDocument();
+			expect(screen.getByTestId('copilot-chat-transcript')).toHaveTextContent(
+				'Courtesy credit R$ 29,80'
+			);
+		});
+		expect(screen.getByTestId('copilot-send-btn')).toBeInTheDocument();
+	});
 });
