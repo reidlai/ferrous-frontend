@@ -293,6 +293,11 @@ describe('InvestigationScreen', () => {
 			'/v1/chat/messages',
 			expect.objectContaining({ method: 'POST' })
 		);
+		const init = mockFetch.mock.calls[0]?.[1] as RequestInit;
+		const body = JSON.parse(String(init.body)) as {
+			order_context?: { proposedCreditBrl?: number };
+		};
+		expect(body.order_context?.proposedCreditBrl).toBeGreaterThan(0);
 	});
 
 	it('shows a clear in-progress Copilot working indicator while a skill turn is in flight', async () => {
