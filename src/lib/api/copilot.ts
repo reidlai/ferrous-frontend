@@ -161,7 +161,8 @@ export async function sendCopilotQuery(
 		clear();
 		if (mergedSignal.aborted && !(signal?.aborted)) {
 			throw new Error(
-				`Copilot query timed out after ${Math.round(COPILOT_QUERY_TIMEOUT_MS / 1000)}s. Try again or stop the turn.`
+				`Copilot query timed out after ${Math.round(COPILOT_QUERY_TIMEOUT_MS / 1000)}s. Try again or stop the turn.`,
+				{ cause: err }
 			);
 		}
 		throw err;
