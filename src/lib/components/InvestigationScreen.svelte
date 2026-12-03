@@ -49,6 +49,12 @@
 	});
 
 	const activeMessages = $derived(activeOrder ? copilot.messagesFor(activeOrder.orderId) : []);
+	const pendingSkillLabel = $derived.by(() => {
+		if (!copilot.isSubmitting || activeMessages.length === 0) return null;
+		const last = activeMessages[activeMessages.length - 1];
+		if (last.role !== 'user') return null;
+		return last.skillUsed ? `/${last.skillUsed}` : null;
+	});
 	const combinedThoughts = $derived(
 		activeOrder
 			? [...activeOrder.thoughts, ...copilot.extraThoughtsFor(activeOrder.orderId)]
@@ -515,8 +521,9 @@
 				<div
 					data-testid="copilot-chat-scroll"
 					class="min-h-0 flex-1 overflow-y-auto"
+					aria-busy={copilot.isSubmitting}
 				>
-					{#if activeMessages.length > 0}
+					{#if activeMessages.length > 0 || copilot.isSubmitting}
 						<div
 							data-testid="copilot-chat-transcript"
 							aria-live="polite"
@@ -545,6 +552,37 @@
 									<p>{msg.content}</p>
 								</div>
 							{/each}
+
+							{#if copilot.isSubmitting}
+								<div
+									data-testid="copilot-working-indicator"
+									role="status"
+									aria-live="polite"
+									class="mr-2 rounded-md border border-purple-500/30 bg-purple-950/30 px-2.5 py-2 text-xs text-zinc-200"
+								>
+									<div class="mb-1 flex items-center justify-between gap-2 font-mono text-[10px] text-zinc-500">
+										<span class="uppercase">Copilot</span>
+										{#if pendingSkillLabel}
+											<span class="rounded bg-purple-500/20 px-1.5 py-0.5 text-purple-300">
+												{pendingSkillLabel}
+											</span>
+										{/if}
+									</div>
+									<p class="flex items-center gap-2 text-zinc-300">
+										<span
+											aria-hidden="true"
+											class="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-purple-400"
+										></span>
+										<span data-testid="copilot-working-label">
+											{#if pendingSkillLabel}
+												Working on {pendingSkillLabel}… You can Stop if this hangs.
+											{:else}
+												Copilot is working… You can Stop if this hangs.
+											{/if}
+										</span>
+									</p>
+								</div>
+							{/if}
 						</div>
 					{/if}
 				</div>
@@ -600,15 +638,17 @@
 						type="text"
 						data-testid="copilot-query-input"
 						bind:value={queryInput}
+						disabled={copilot.isSubmitting}
 						placeholder="Ask Copilot or type /skill..."
 						aria-label="Ask Copilot or invoke a skill"
-						class="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-purple-500 focus:outline-none"
+						class="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-purple-500 focus:outline-none disabled:opacity-60"
 					/>
 					{#if copilot.isSubmitting}
 						<button
 							type="button"
 							data-testid="copilot-stop-btn"
 							onclick={() => copilot.abort()}
+							aria-label="Stop Copilot response"
 							class="shrink-0 rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-2 font-mono text-[11px] font-semibold text-red-200 transition hover:bg-red-500/25"
 						>
 							Stop
