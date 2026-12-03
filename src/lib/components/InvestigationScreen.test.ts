@@ -87,6 +87,13 @@ describe('InvestigationScreen', () => {
 		expect(toolBadges[0]).toHaveTextContent('olist.orders.get_telemetry');
 		expect(toolBadges[0]).toHaveTextContent('38ms');
 
+		const thoughtBody = screen.getByTestId('thought-accordion-body');
+		expect(thoughtBody).toHaveTextContent(
+			'Compare carrier tracking scans with promised delivery SLA'
+		);
+		expect(thoughtBody).not.toHaveTextContent('Apache Iggy');
+		expect(thoughtBody).not.toHaveTextContent('TiDB');
+
 		await fireEvent.click(accordionToggle);
 		expect(accordionToggle).toHaveAttribute('aria-expanded', 'false');
 		expect(screen.queryByTestId('thought-accordion-body')).not.toBeInTheDocument();

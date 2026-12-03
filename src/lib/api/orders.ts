@@ -557,8 +557,8 @@ export function mapApiOrderDetailsToCase(raw: RawOrderDetails): OrderCase {
 		thoughts: [
 			{
 				id: `th-tidb-${raw.order_id.slice(0, 6)}`,
-				step: 'Query TiDB 9-table Olist transactional view',
-				detail: `Joined olist_orders, olist_order_items (${items.length}), olist_order_payments (${payments.length}), olist_customers, and olist_order_reviews.`,
+				step: 'Load order timeline, items, payments, and review',
+				detail: `Pulled ${items.length} item(s) and ${payments.length} payment leg(s) with customer and review context for this order.`,
 				durationMs: 14
 			}
 		],

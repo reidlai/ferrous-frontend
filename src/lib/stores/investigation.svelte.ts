@@ -102,19 +102,19 @@ const DEFAULT_OLIST_ORDERS: OrderCase[] = [
 		thoughts: [
 			{
 				id: 'th-1',
-				step: 'Correlate Apache Iggy carrier telemetry with promised SLA',
+				step: 'Compare carrier tracking scans with promised delivery SLA',
 				detail: 'Detected 201.6h stall (+8.4 days over SLA) at Correios Cajamar sorting hub.',
 				durationMs: 42
 			},
 			{
 				id: 'th-2',
-				step: 'Evaluate customer LTV & churn elasticity',
+				step: 'Assess customer value and retention risk',
 				detail: 'Customer LTV R$ 4.820,50 (top 4% cohort, 11 prior orders, 0 prior refunds).',
 				durationMs: 31
 			},
 			{
 				id: 'th-3',
-				step: 'Compute Policy OLIST-SLA-T2 credit cap',
+				step: 'Calculate SLA courtesy credit under OLIST-SLA-T2',
 				detail: 'Freight-equivalent courtesy credit R$ 29,80 falls within Tier-2 specialist guardrail (<= R$ 50,00).',
 				durationMs: 28
 			}
