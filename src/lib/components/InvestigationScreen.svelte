@@ -408,6 +408,18 @@
 					{store.showTranslation ? activeOrder.reviewTranslatedEn : activeOrder.reviewOriginalPt}
 				</blockquote>
 			</div>
+
+			<!-- Thought Process + HITL on the content pane (not in the chat sidecar) -->
+			<div data-testid="canvas-thought-hitl" class="mt-5 space-y-3.5">
+				<ThoughtAccordion thoughts={combinedThoughts} toolCalls={combinedToolCalls} />
+				<HitlProposalCard
+					proposal={activeOrder.proposal}
+					status={store.proposalStatus}
+					errorMessage={store.proposalError}
+					onApprove={() => store.approveProposal(sessionStore.token, fetcher)}
+					onDismiss={() => store.dismissProposal()}
+				/>
+			</div>
 		{:else}
 			<div
 				data-testid="investigation-empty-canvas"
@@ -421,88 +433,82 @@
 		{/if}
 	</section>
 
-	<!-- Right Column: 420px CX Copilot Sidecar -->
+	<!-- Right Column: 420px CX Copilot Sidecar (chat only; Thought/HITL on canvas) -->
 	<aside
 		data-testid="investigation-right-copilot"
 		aria-label="CX Copilot Sidecar"
-		class="flex w-full shrink-0 flex-col gap-3.5 bg-zinc-950/70 p-4 lg:w-[420px]"
+		class="flex min-h-[28rem] w-full shrink-0 flex-col bg-zinc-950/70 lg:min-h-0 lg:w-[420px]"
 	>
-		<div class="flex items-center justify-between border-b border-zinc-800 pb-2.5">
+		<div class="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
 			<div class="flex items-center gap-2">
 				<span class="inline-flex h-2 w-2 rounded-full bg-purple-400"></span>
 				<h2 class="font-mono text-xs font-semibold tracking-wider text-zinc-200 uppercase">
 					CX Copilot Sidecar
 				</h2>
 			</div>
-			<span class="font-mono text-[10px] text-zinc-500">Sandboxed HITL</span>
+			<span class="font-mono text-[10px] text-zinc-500">Chat</span>
 		</div>
 
 		{#if activeOrder}
-			<div class="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-xs leading-relaxed text-zinc-300">
-				{activeOrder.copilotSummary}
-			</div>
+			<div class="flex min-h-0 flex-1 flex-col gap-3 px-4 pt-3">
+				<div class="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-xs leading-relaxed text-zinc-300">
+					{activeOrder.copilotSummary}
+				</div>
 
-			<!-- Quick Skill Pills (/v1/skills) -->
-			<div data-testid="copilot-skills-bar" class="flex flex-wrap gap-1.5">
-				{#each copilot.skills as skill (skill.name)}
-					<button
-						type="button"
-						data-testid="skill-pill-{skill.name}"
-						title={skill.description}
-						disabled={copilot.isSubmitting}
-						onclick={() => handleRunSkill(skill.name, skill.slashCommand)}
-						class="rounded-md border border-purple-500/30 bg-purple-500/10 px-2 py-1 font-mono text-[10px] text-purple-200 transition hover:border-purple-400/60 hover:bg-purple-500/20 disabled:opacity-50"
-					>
-						{skill.slashCommand}
-					</button>
-				{/each}
-			</div>
-
-			<!-- Interactive Chat Transcript -->
-			{#if activeMessages.length > 0}
+				<!-- Scrollable transcript; grows so the composer can stick to the bottom -->
 				<div
-					data-testid="copilot-chat-transcript"
-					aria-live="polite"
-					class="max-h-56 space-y-2 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-950/70 p-2.5"
+					data-testid="copilot-chat-scroll"
+					class="min-h-0 flex-1 overflow-y-auto"
 				>
-					{#each activeMessages as msg (msg.id)}
+					{#if activeMessages.length > 0}
 						<div
-							data-testid="copilot-msg-{msg.role}"
-							class="rounded-md px-2.5 py-2 text-xs leading-relaxed {msg.role === 'user'
-								? 'ml-4 border border-zinc-700/80 bg-zinc-900 text-zinc-100'
-								: 'mr-2 border border-purple-500/25 bg-purple-950/20 text-zinc-200'}"
+							data-testid="copilot-chat-transcript"
+							aria-live="polite"
+							class="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-2.5"
 						>
-							<div class="mb-1 flex items-center justify-between gap-2 font-mono text-[10px] text-zinc-500">
-								<span class="uppercase">{msg.role === 'user' ? 'Operator' : 'Copilot'}</span>
-								<div class="flex items-center gap-1.5">
-									{#if msg.skillUsed}
-										<span class="rounded bg-purple-500/20 px-1.5 py-0.5 text-purple-300">
-											/{msg.skillUsed}
-										</span>
-									{/if}
-									{#if typeof msg.latencyMs === 'number'}
-										<span>{msg.latencyMs}ms</span>
-									{/if}
+							{#each activeMessages as msg (msg.id)}
+								<div
+									data-testid="copilot-msg-{msg.role}"
+									class="rounded-md px-2.5 py-2 text-xs leading-relaxed {msg.role === 'user'
+										? 'ml-4 border border-zinc-700/80 bg-zinc-900 text-zinc-100'
+										: 'mr-2 border border-purple-500/25 bg-purple-950/20 text-zinc-200'}"
+								>
+									<div class="mb-1 flex items-center justify-between gap-2 font-mono text-[10px] text-zinc-500">
+										<span class="uppercase">{msg.role === 'user' ? 'Operator' : 'Copilot'}</span>
+										<div class="flex items-center gap-1.5">
+											{#if msg.skillUsed}
+												<span class="rounded bg-purple-500/20 px-1.5 py-0.5 text-purple-300">
+													/{msg.skillUsed}
+												</span>
+											{/if}
+											{#if typeof msg.latencyMs === 'number'}
+												<span>{msg.latencyMs}ms</span>
+											{/if}
+										</div>
+									</div>
+									<p>{msg.content}</p>
 								</div>
-							</div>
-							<p>{msg.content}</p>
+							{/each}
 						</div>
-					{/each}
+					{/if}
 				</div>
-			{/if}
 
-			{#if copilot.errorMessage}
-				<div
-					role="alert"
-					data-testid="copilot-query-error"
-					class="rounded-md border border-red-500/40 bg-red-950/40 px-2.5 py-1.5 text-[11px] text-red-200"
-				>
-					{copilot.errorMessage}
-				</div>
-			{/if}
+				{#if copilot.errorMessage}
+					<div
+						role="alert"
+						data-testid="copilot-query-error"
+						class="rounded-md border border-red-500/40 bg-red-950/40 px-2.5 py-1.5 text-[11px] text-red-200"
+					>
+						{copilot.errorMessage}
+					</div>
+				{/if}
+			</div>
 
-			<!-- Interactive Query & Slash-Command Composer -->
-			<div class="relative">
+			<!-- Sticky bottom: slash menu (only after `/`) + query box -->
+			<div
+				data-testid="copilot-sticky-composer"
+				class="sticky bottom-0 mt-auto border-t border-zinc-800 bg-zinc-950/95 px-4 py-3 backdrop-blur"
+			>
 				{#if slashSuggestions.length > 0}
 					<ul
 						data-testid="copilot-slash-menu"
@@ -563,22 +569,12 @@
 					{/if}
 				</form>
 			</div>
-
-			<ThoughtAccordion thoughts={combinedThoughts} toolCalls={combinedToolCalls} />
-
-			<HitlProposalCard
-				proposal={activeOrder.proposal}
-				status={store.proposalStatus}
-				errorMessage={store.proposalError}
-				onApprove={() => store.approveProposal(sessionStore.token, fetcher)}
-				onDismiss={() => store.dismissProposal()}
-			/>
 		{:else}
 			<div
 				data-testid="investigation-empty-copilot"
-				class="rounded-lg border border-dashed border-zinc-800 p-4 text-center text-xs text-zinc-500"
+				class="m-4 rounded-lg border border-dashed border-zinc-800 p-4 text-center text-xs text-zinc-500"
 			>
-				Select an order to view copilot reasoning and HITL actions.
+				Select an order to chat with Copilot. Thought Process and HITL proposals appear on the canvas.
 			</div>
 		{/if}
 	</aside>

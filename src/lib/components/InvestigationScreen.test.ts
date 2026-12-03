@@ -67,13 +67,20 @@ describe('InvestigationScreen', () => {
 		expect(reviewText).toHaveTextContent('Comprei a cafeteira para o aniversário da minha mãe');
 	});
 
-	it('renders ThoughtAccordion with collapsible steps, latency pills, and tool call badges', async () => {
+	it('renders ThoughtAccordion on the content pane with collapsible steps, latency pills, and tool call badges', async () => {
 		render(InvestigationScreen, { props: { sessionStore, store } });
+
+		const canvas = screen.getByTestId('investigation-middle-canvas');
+		const thoughtHitl = screen.getByTestId('canvas-thought-hitl');
+		expect(canvas).toContainElement(thoughtHitl);
 
 		const accordionToggle = screen.getByTestId('thought-accordion-toggle');
 		expect(accordionToggle).toHaveAttribute('aria-expanded', 'true');
 		expect(screen.getByTestId('thought-total-latency')).toHaveTextContent('101ms');
 		expect(screen.getByTestId('thought-accordion-body')).toBeInTheDocument();
+		expect(screen.getByTestId('investigation-right-copilot')).not.toContainElement(
+			screen.getByTestId('thought-accordion')
+		);
 
 		const toolBadges = screen.getAllByTestId('tool-call-badge');
 		expect(toolBadges).toHaveLength(3);
@@ -224,7 +231,7 @@ describe('InvestigationScreen', () => {
 		expect(screen.getByTestId('itemized-goods-list')).toHaveTextContent('Curitiba/PR');
 	});
 
-	it('submits interactive Copilot messages and skill pills to POST /v1/chat/messages with slash autocomplete', async () => {
+	it('keeps query sticky at bottom, hides skills until /, and runs slash skills without Thought/HITL in the sidecar', async () => {
 		const mockFetch = vi.fn().mockResolvedValue(
 			new Response(
 				JSON.stringify({
@@ -242,19 +249,24 @@ describe('InvestigationScreen', () => {
 
 		render(InvestigationScreen, { props: { sessionStore, store, fetcher: mockFetch } });
 
-		// Skill pills rendered
-		expect(screen.getByTestId('skill-pill-order-investigation')).toHaveTextContent('/order-investigation');
-		expect(screen.getByTestId('skill-pill-courtesy-credit')).toHaveTextContent('/courtesy-credit');
-		expect(screen.getByTestId('skill-pill-carrier-escalation')).toHaveTextContent('/carrier-escalation');
+		const sidecar = screen.getByTestId('investigation-right-copilot');
+		const composer = screen.getByTestId('copilot-sticky-composer');
+		expect(sidecar).toContainElement(composer);
+		expect(screen.queryByTestId('copilot-skills-bar')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('skill-pill-order-investigation')).not.toBeInTheDocument();
+		expect(screen.queryByTestId('copilot-slash-menu')).not.toBeInTheDocument();
+		expect(sidecar).not.toContainElement(screen.getByTestId('thought-accordion'));
+		expect(sidecar).not.toContainElement(screen.getByTestId('hitl-approve-btn'));
+		expect(screen.getByTestId('canvas-thought-hitl')).toContainElement(
+			screen.getByTestId('hitl-approve-btn')
+		);
 
-		// Typing "/" reveals slash-command menu
 		const input = screen.getByTestId('copilot-query-input');
-		await fireEvent.input(input, { target: { value: '/cour' } });
+		await fireEvent.input(input, { target: { value: '/order' } });
 		expect(screen.getByTestId('copilot-slash-menu')).toBeInTheDocument();
-		expect(screen.getByTestId('slash-option-courtesy-credit')).toBeInTheDocument();
+		expect(screen.getByTestId('slash-option-order-investigation')).toBeInTheDocument();
 
-		// Clicking a skill pill dispatches POST /v1/chat/messages and renders transcript
-		await fireEvent.click(screen.getByTestId('skill-pill-order-investigation'));
+		await fireEvent.click(screen.getByTestId('slash-option-order-investigation'));
 		const transcript = await screen.findByTestId('copilot-chat-transcript');
 		await waitFor(() => {
 			expect(transcript).toHaveTextContent('Carrier scan stalled in Cajamar.');
