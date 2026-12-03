@@ -113,8 +113,37 @@ export interface OrderCase {
 	customerState?: string;
 	payments?: OrderPayment[];
 	reviewMeta?: OrderReviewMeta;
+	/** Merchandise subtotal (Σ price × qty), excluding freight */
+	goodsSubtotalBrl?: number;
+	/** Freight subtotal (Σ freight_value) */
+	freightTotalBrl?: number;
+	/** Grand order total: goods + freight (matches Σ payment legs when reconciled) */
+	orderTotalBrl?: number;
 	courtesyCreditBrl?: number;
 	source?: 'tidb' | 'fallback';
+}
+
+/** Derive merchandise, freight, and grand totals from line items (qty × price + freight). */
+export function computeOrderFinancials(items: OrderItem[]): {
+	goodsSubtotalBrl: number;
+	freightTotalBrl: number;
+	orderTotalBrl: number;
+} {
+	let goodsSubtotalBrl = 0;
+	let freightTotalBrl = 0;
+	for (const item of items) {
+		const qty = Number.isFinite(item.quantity) && item.quantity > 0 ? item.quantity : 1;
+		const price = Number.isFinite(item.unitPriceBrl) ? item.unitPriceBrl : 0;
+		goodsSubtotalBrl += price * qty;
+		if (typeof item.freightValueBrl === 'number' && Number.isFinite(item.freightValueBrl)) {
+			freightTotalBrl += item.freightValueBrl;
+		}
+	}
+	return {
+		goodsSubtotalBrl,
+		freightTotalBrl,
+		orderTotalBrl: goodsSubtotalBrl + freightTotalBrl
+	};
 }
 
 export interface ToastMessage {
@@ -452,7 +481,13 @@ export function mapApiOrderDetailsToCase(raw: RawOrderDetails): OrderCase {
 		paymentValueBrl: p.payment_value_cents / 100
 	}));
 
-	const totalBrl = raw.total_amount_cents / 100;
+	const financials = computeOrderFinancials(items);
+	const apiTotalBrl =
+		typeof raw.total_amount_cents === 'number' && Number.isFinite(raw.total_amount_cents)
+			? raw.total_amount_cents / 100
+			: financials.orderTotalBrl;
+	const orderTotalBrl =
+		financials.orderTotalBrl > 0 ? financials.orderTotalBrl : apiTotalBrl;
 	const sellerOrigin =
 		items[0]?.sellerCity && items[0]?.sellerState
 			? `${items[0].sellerCity} (${items[0].sellerState})`
@@ -480,7 +515,7 @@ export function mapApiOrderDetailsToCase(raw: RawOrderDetails): OrderCase {
 			? `Customer ${raw.customer_id.slice(0, 8)} (${raw.customer_state ?? 'BR'})`
 			: `Customer ${raw.customer_id.slice(0, 8)}`,
 		customerTier: 'TiDB Live · Olist',
-		customerLtvBrl: totalBrl,
+		customerLtvBrl: apiTotalBrl,
 		tenant: raw.customer_state ? `${raw.customer_state}-01` : 'SP-01',
 		orderStatus: raw.status,
 		slaStatus,
@@ -497,6 +532,9 @@ export function mapApiOrderDetailsToCase(raw: RawOrderDetails): OrderCase {
 		},
 		items,
 		payments,
+		goodsSubtotalBrl: financials.goodsSubtotalBrl,
+		freightTotalBrl: financials.freightTotalBrl,
+		orderTotalBrl,
 		reviewOriginalPt: reviewMessage,
 		reviewTranslatedEn: raw.review?.review_comment_message?.trim()
 			? `[PT-BR Review · ${reviewScore}/5] ${reviewMessage}`

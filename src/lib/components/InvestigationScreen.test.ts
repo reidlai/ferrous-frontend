@@ -231,6 +231,17 @@ describe('InvestigationScreen', () => {
 		expect(screen.getByTestId('itemized-goods-list')).toHaveTextContent('Curitiba/PR');
 	});
 
+	it('surfaces a clear order total (merchandise + freight) matching payment legs', () => {
+		render(InvestigationScreen, { props: { sessionStore, store } });
+
+		const totalCard = screen.getByTestId('order-total-card');
+		expect(totalCard).toBeInTheDocument();
+		expect(screen.getByTestId('order-goods-subtotal')).toHaveTextContent('R$ 1.338,00');
+		expect(screen.getByTestId('order-freight-total')).toHaveTextContent('R$ 44,30');
+		expect(screen.getByTestId('order-total-value')).toHaveTextContent('R$ 1.382,30');
+		expect(screen.getByTestId('itemized-goods-list').parentElement).toContainElement(totalCard);
+	});
+
 	it('keeps query sticky at bottom, hides skills until /, and runs slash skills without Thought/HITL in the sidecar', async () => {
 		const mockFetch = vi.fn().mockResolvedValue(
 			new Response(
