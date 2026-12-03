@@ -260,6 +260,8 @@ export async function issueCourtesyCredit(
 					Authorization: `Bearer ${token}`
 				},
 				body: JSON.stringify({
+					// API OpenAPI contract requires a UUID order_id (CQRS aggregate key).
+					// Demo fixtures pair display ids (OL-…) with seeded UUIDs; live TiDB sets both equal.
 					order_id: orderUuid || orderId,
 					amount_cents: amountCents,
 					reason

@@ -13,6 +13,7 @@ export type ProposalStatus = 'pending' | 'submitting' | 'approved' | 'dismissed'
 const DEFAULT_OLIST_ORDERS: OrderCase[] = [
 	{
 		orderId: 'OL-94821-SP',
+		// CQRS/API aggregate key (UUID). Seeded by ferrous-api DEMO_HITL_ORDER_IDS on boot.
 		orderUuid: 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d',
 		customerId: 'cust-olist-88412',
 		customerUniqueId: 'u88412-sp-vip',
