@@ -7,6 +7,10 @@ vi.mock('$app/navigation', () => ({
 
 import InvestigationScreen from './InvestigationScreen.svelte';
 import StudioShell from './StudioShell.svelte';
+import {
+	COPILOT_STOPPED_REPLY,
+	createCopilotStore
+} from '$lib/stores/copilot.svelte';
 import { createInvestigationStore } from '$lib/stores/investigation.svelte';
 import { createSessionStore } from '$lib/stores/session.svelte';
 import { createWorkspaceStore } from '$lib/stores/workspace.svelte';
@@ -343,5 +347,37 @@ describe('InvestigationScreen', () => {
 			);
 		});
 		expect(screen.getByTestId('copilot-send-btn')).toBeInTheDocument();
+	});
+
+	it('Stop clears the working indicator and returns a Stopped assistant turn', async () => {
+		// Never-resolving fetch simulates a hung /carrier-escalation turn (proxy/LLM stall).
+		const pendingResponse = new Promise<Response>(() => {});
+		const mockFetch = vi.fn(() => pendingResponse) as unknown as typeof fetch;
+		const copilot = createCopilotStore();
+
+		render(InvestigationScreen, {
+			props: { sessionStore, store, copilot, fetcher: mockFetch }
+		});
+
+		const input = screen.getByTestId('copilot-query-input');
+		await fireEvent.input(input, { target: { value: '/carrier' } });
+		await fireEvent.click(screen.getByTestId('slash-option-carrier-escalation'));
+
+		const working = await screen.findByTestId('copilot-working-indicator');
+		expect(working).toHaveTextContent('/carrier-escalation');
+		expect(screen.getByTestId('copilot-stop-btn')).toBeInTheDocument();
+		expect(screen.getByTestId('copilot-query-input')).toBeDisabled();
+
+		await fireEvent.click(screen.getByTestId('copilot-stop-btn'));
+
+		await waitFor(() => {
+			expect(screen.queryByTestId('copilot-working-indicator')).not.toBeInTheDocument();
+			expect(screen.getByTestId('copilot-chat-transcript')).toHaveTextContent(
+				COPILOT_STOPPED_REPLY
+			);
+			expect(screen.getByTestId('copilot-send-btn')).toBeInTheDocument();
+		});
+		expect(screen.getByTestId('copilot-query-input')).not.toBeDisabled();
+		expect(screen.getByTestId('copilot-chat-scroll')).toHaveAttribute('aria-busy', 'false');
 	});
 });
