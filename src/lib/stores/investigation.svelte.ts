@@ -6,7 +6,19 @@ import {
 	type OrderCase,
 	type ToastMessage
 } from '$lib/api/orders';
+import { isJwtExpired } from '$lib/auth/jwt';
 import { PreemptAbortManager } from '$lib/streams/sseBridge';
+
+export type ApproveProposalOptions = {
+	onUnauthorized?: (orderId: string) => void;
+};
+
+function shouldForceReauth(err: unknown, token: string | null): boolean {
+	if (!(err instanceof CommandError)) return false;
+	if (err.code === 'UNAUTHORIZED' || err.status === 401 || err.status === 403) return true;
+	// Expired JWTs sometimes surface as fetch failures through the edge proxy.
+	return err.code === 'NETWORK_ERROR' && typeof token === 'string' && isJwtExpired(token);
+}
 
 export type ProposalStatus = 'pending' | 'submitting' | 'approved' | 'dismissed';
 
@@ -356,7 +368,8 @@ export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OL
 
 		async approveProposal(
 			token: string | null,
-			fetcher?: typeof fetch
+			fetcher?: typeof fetch,
+			options: ApproveProposalOptions = {}
 		): Promise<boolean> {
 			abortManager.abort('Manual intervention');
 			const order = activeOrder;
@@ -373,6 +386,13 @@ export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OL
 				return false;
 			}
 
+			const trimmedToken = typeof token === 'string' ? token.trim() : '';
+			if (!trimmedToken || isJwtExpired(trimmedToken)) {
+				errorByOrder[order.orderId] = null;
+				options.onUnauthorized?.(order.orderId);
+				return false;
+			}
+
 			const currentEpoch = epoch;
 			proposalStatusByOrder[order.orderId] = 'submitting';
 			errorByOrder[order.orderId] = null;
@@ -385,7 +405,7 @@ export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OL
 						customerId: order.customerId,
 						amountBrl: order.proposal.amountBrl,
 						reason: order.proposal.reason,
-						token
+						token: trimmedToken
 					},
 					fetcher
 				);
@@ -408,6 +428,13 @@ export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OL
 				}
 
 				proposalStatusByOrder[order.orderId] = 'pending';
+
+				if (shouldForceReauth(err, trimmedToken)) {
+					errorByOrder[order.orderId] = null;
+					options.onUnauthorized?.(order.orderId);
+					return false;
+				}
+
 				errorByOrder[order.orderId] =
 					err instanceof CommandError || err instanceof Error
 						? err.message

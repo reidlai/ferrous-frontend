@@ -8,6 +8,10 @@ vi.mock('$app/navigation', () => ({
 import InvestigationScreen from './InvestigationScreen.svelte';
 import StudioShell from './StudioShell.svelte';
 import {
+	SESSION_EXPIRED_NOTICE,
+	authReturn
+} from '$lib/stores/auth-return.svelte';
+import {
 	COPILOT_STOPPED_REPLY,
 	createCopilotStore
 } from '$lib/stores/copilot.svelte';
@@ -15,11 +19,24 @@ import { createInvestigationStore } from '$lib/stores/investigation.svelte';
 import { createSessionStore } from '$lib/stores/session.svelte';
 import { createWorkspaceStore } from '$lib/stores/workspace.svelte';
 
+function makeExpiredJwt(): string {
+	const header = btoa(JSON.stringify({ alg: 'none', typ: 'JWT' }))
+		.replace(/\+/g, '-')
+		.replace(/\//g, '_')
+		.replace(/=+$/, '');
+	const body = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 120 }))
+		.replace(/\+/g, '-')
+		.replace(/\//g, '_')
+		.replace(/=+$/, '');
+	return `${header}.${body}.sig`;
+}
+
 describe('InvestigationScreen', () => {
 	let sessionStore: ReturnType<typeof createSessionStore>;
 	let store: ReturnType<typeof createInvestigationStore>;
 
 	beforeEach(() => {
+		authReturn.clear();
 		sessionStore = createSessionStore();
 		sessionStore.login({
 			token: 'jwt-test-token',
@@ -210,16 +227,96 @@ describe('InvestigationScreen', () => {
 		expect(mockFetch).not.toHaveBeenCalled();
 	});
 
-	it('shows error banner without calling fetch when sessionStore.token is null', async () => {
+	it('redirects to login with return-to HITL when session token is missing on Approve', async () => {
 		sessionStore.logout();
 		const mockFetch = vi.fn() as unknown as typeof fetch;
 		render(InvestigationScreen, { props: { sessionStore, store, fetcher: mockFetch } });
 
 		await fireEvent.click(screen.getByTestId('hitl-approve-btn'));
-		const errorAlert = await screen.findByTestId('hitl-proposal-error');
-		expect(errorAlert).toHaveAttribute('role', 'alert');
-		expect(errorAlert).toHaveTextContent('Operator bearer token is missing');
+
+		await waitFor(() => {
+			expect(authReturn.pending).toMatchObject({
+				path: '/investigation',
+				orderId: 'OL-94821-SP',
+				action: 'hitl-approve',
+				notice: SESSION_EXPIRED_NOTICE
+			});
+		});
+		expect(sessionStore.authenticated).toBe(false);
 		expect(mockFetch).not.toHaveBeenCalled();
+		expect(screen.queryByTestId('hitl-proposal-error')).not.toBeInTheDocument();
+	});
+
+	it('redirects to login when Approve gets 401 Unauthorized', async () => {
+		const mockFetch = vi.fn(async () =>
+			new Response(JSON.stringify({ message: 'token expired' }), {
+				status: 401,
+				headers: { 'Content-Type': 'application/json' }
+			})
+		) as unknown as typeof fetch;
+
+		render(InvestigationScreen, { props: { sessionStore, store, fetcher: mockFetch } });
+		await fireEvent.click(screen.getByTestId('hitl-approve-btn'));
+
+		await waitFor(() => {
+			expect(sessionStore.authenticated).toBe(false);
+		});
+		expect(screen.queryByTestId('hitl-proposal-error')).not.toBeInTheDocument();
+		expect(authReturn.pending?.orderId).toBe('OL-94821-SP');
+		expect(authReturn.pending?.action).toBe('hitl-approve');
+	});
+
+	it('redirects to login when Approve network-fails with an expired JWT', async () => {
+		sessionStore.login({
+			token: makeExpiredJwt(),
+			username: 'carlos.support',
+			role: 'customer_specialist',
+			tenant: 'SP-01'
+		});
+		const mockFetch = vi.fn(async () => {
+			throw new TypeError('Failed to fetch');
+		}) as unknown as typeof fetch;
+
+		render(InvestigationScreen, { props: { sessionStore, store, fetcher: mockFetch } });
+		store.selectOrder('OL-94790-RJ');
+		await fireEvent.click(screen.getByTestId('hitl-approve-btn'));
+
+		await waitFor(() => {
+			expect(sessionStore.authenticated).toBe(false);
+		});
+		expect(authReturn.pending).toMatchObject({
+			path: '/investigation',
+			orderId: 'OL-94790-RJ',
+			action: 'hitl-approve'
+		});
+		expect(screen.queryByTestId('hitl-proposal-error')).not.toBeInTheDocument();
+	});
+
+	it('restores the HITL order after re-login via StudioShell auth-return', async () => {
+		authReturn.setPending({
+			path: '/investigation',
+			orderId: 'OL-94790-RJ',
+			action: 'hitl-approve',
+			notice: SESSION_EXPIRED_NOTICE
+		});
+		sessionStore.logout();
+		const workspaceStore = createWorkspaceStore('/radar');
+
+		render(StudioShell, { props: { sessionStore, workspaceStore } });
+		expect(screen.queryByTestId('screen-investigation')).not.toBeInTheDocument();
+
+		sessionStore.login({
+			token: 'jwt-fresh',
+			username: 'carlos.support',
+			role: 'customer_specialist',
+			tenant: 'SP-01'
+		});
+
+		await waitFor(() => {
+			expect(screen.getByTestId('screen-investigation')).toBeInTheDocument();
+			expect(screen.getByTestId('hitl-approve-btn')).toHaveTextContent('Approve R$ 15,00 Credit');
+		});
+		expect(authReturn.pending).toBeNull();
 	});
 
 	it('renders InvestigationScreen inside StudioShell when active path is /investigation', () => {

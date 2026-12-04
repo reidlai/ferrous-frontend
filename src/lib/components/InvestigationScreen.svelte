@@ -4,6 +4,10 @@
 	import { copilotStore, createCopilotStore } from '$lib/stores/copilot.svelte';
 	import { computeOrderFinancials } from '$lib/api/orders';
 	import {
+		SESSION_EXPIRED_NOTICE,
+		authReturn
+	} from '$lib/stores/auth-return.svelte';
+	import {
 		createInvestigationStore,
 		formatBrl,
 		investigationStore
@@ -94,6 +98,23 @@
 	function handleSelectOrder(orderId: string) {
 		copilot.abort();
 		store.selectOrder(orderId);
+	}
+
+	function handleUnauthorizedApprove(orderId: string) {
+		authReturn.setPending({
+			path: '/investigation',
+			orderId,
+			action: 'hitl-approve',
+			notice: SESSION_EXPIRED_NOTICE
+		});
+		sessionStore.logout();
+	}
+
+	async function handleApprove() {
+		if (!activeOrder) return;
+		await store.approveProposal(sessionStore.token, fetcher, {
+			onUnauthorized: handleUnauthorizedApprove
+		});
 	}
 
 	function formatShortDate(iso?: string | null): string {
@@ -478,7 +499,7 @@
 					proposal={activeOrder.proposal}
 					status={store.proposalStatus}
 					errorMessage={store.proposalError}
-					onApprove={() => store.approveProposal(sessionStore.token, fetcher)}
+					onApprove={handleApprove}
 					onDismiss={() => store.dismissProposal()}
 				/>
 			</div>

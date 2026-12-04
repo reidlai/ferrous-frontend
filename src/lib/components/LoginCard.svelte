@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Eye, EyeOff, Lock, AlertCircle, Loader2 } from 'lucide-svelte';
 	import { authenticateBasic, AuthError, type AuthSession } from '$lib/api/auth';
+	import { authReturn } from '$lib/stores/auth-return.svelte';
 	import { session as defaultSession } from '$lib/stores/session.svelte';
 
 	interface Props {
@@ -14,6 +15,8 @@
 		sessionStore = defaultSession,
 		onSuccess
 	}: Props = $props();
+
+	const sessionNotice = $derived(authReturn.notice);
 
 	let username = $state('');
 	let password = $state('');
@@ -87,6 +90,16 @@
 			<h1 class="text-xl font-semibold tracking-tight text-zinc-50">Operator Sign In</h1>
 			<p class="text-sm text-zinc-400">Authenticate to enter the Resolution Studio.</p>
 		</header>
+
+		{#if sessionNotice}
+			<div
+				data-testid="login-session-notice"
+				role="status"
+				class="mb-5 rounded-lg border border-amber-700/50 bg-amber-950/40 px-3.5 py-3 text-sm text-amber-100"
+			>
+				{sessionNotice}
+			</div>
+		{/if}
 
 		{#if errorMessage}
 			<div
