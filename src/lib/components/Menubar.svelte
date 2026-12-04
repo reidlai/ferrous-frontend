@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { Activity, ExternalLink, Gauge, LogOut, Network, ShieldCheck } from 'lucide-svelte';
+	import { authReturn } from '$lib/stores/auth-return.svelte';
 	import { session } from '$lib/stores/session.svelte';
 	import { TENANT_OPTIONS, WORKSPACE_LINKS, workspace } from '$lib/stores/workspace.svelte';
 
@@ -323,7 +324,10 @@
 
 		<button
 			type="button"
-			onclick={() => sessionStore.logout()}
+			onclick={() => {
+				authReturn.clear();
+				sessionStore.logout();
+			}}
 			class="inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
 		>
 			<LogOut class="h-3.5 w-3.5" aria-hidden="true" />

@@ -7,6 +7,7 @@
 	import PipelinePerformanceScreen from '$lib/components/PipelinePerformanceScreen.svelte';
 	import RadarScreen from '$lib/components/RadarScreen.svelte';
 	import SimulatorScreen from '$lib/components/SimulatorScreen.svelte';
+	import { authReturn } from '$lib/stores/auth-return.svelte';
 	import { benchmarksStore } from '$lib/stores/benchmarks.svelte';
 	import { investigationStore } from '$lib/stores/investigation.svelte';
 	import { pipelineStore } from '$lib/stores/pipeline.svelte';
@@ -34,12 +35,32 @@
 		const auth = sessionStore.authenticated;
 		const tenant = sessionStore.tenant;
 		if (auth !== lastAuthenticated || tenant !== lastTenant) {
+			const wasAuthenticated = lastAuthenticated;
 			lastAuthenticated = auth;
 			lastTenant = tenant;
 			investigationStore.reset();
 			radarStore.reset();
 			benchmarksStore.reset();
 			pipelineStore.reset();
+
+			// After re-login, restore the action point (order + Investigation) saved on session expiry.
+			if (auth && !wasAuthenticated) {
+				const pending = authReturn.consume();
+				if (pending) {
+					workspaceStore.setCurrentPath(pending.path);
+					if (pending.orderId) {
+						investigationStore.selectOrder(pending.orderId);
+					}
+					if (pending.action === 'hitl-approve') {
+						queueMicrotask(() => {
+							const card = document.querySelector('[data-testid="hitl-proposal-card"]');
+							if (card && typeof card.scrollIntoView === 'function') {
+								card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+							}
+						});
+					}
+				}
+			}
 		}
 	});
 
