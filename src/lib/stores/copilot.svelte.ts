@@ -7,6 +7,10 @@ import {
 } from '$lib/api/copilot';
 import type { CopilotThought, OrderCase, ToolCallBadge } from '$lib/api/orders';
 
+/** Operator-facing copy when Stop / order-switch aborts an in-flight turn. */
+export const COPILOT_STOPPED_REPLY =
+	'Stopped. Ask again or pick another skill when you are ready.';
+
 export function createCopilotStore() {
 	let skills = $state<CopilotSkill[]>(DEFAULT_COPILOT_SKILLS);
 	let messagesByOrder = $state<Record<string, CopilotMessage[]>>({});
@@ -15,14 +19,37 @@ export function createCopilotStore() {
 	let isSubmitting = $state<boolean>(false);
 	let errorMessage = $state<string | null>(null);
 	let activeController: AbortController | null = null;
+	let activeOrderId: string | null = null;
+	let activeSkill: string | null = null;
 	let msgCounter = 1;
 
+	function appendStoppedReply(orderId: string, skill: string | null) {
+		const stoppedMsg: CopilotMessage = {
+			id: `msg-a-${msgCounter++}`,
+			role: 'assistant',
+			content: COPILOT_STOPPED_REPLY,
+			skillUsed: skill,
+			timestamp: new Date().toISOString()
+		};
+		messagesByOrder[orderId] = [...(messagesByOrder[orderId] ?? []), stoppedMsg];
+	}
+
 	function abort() {
+		const wasSubmitting = isSubmitting;
+		const orderId = activeOrderId;
+		const skill = activeSkill;
 		if (activeController) {
 			activeController.abort();
 			activeController = null;
 		}
+		// Clear working state immediately so Stop always returns control even if
+		// the in-flight fetch ignores AbortSignal (hung proxy / non-abortable mock).
 		isSubmitting = false;
+		activeOrderId = null;
+		activeSkill = null;
+		if (wasSubmitting && orderId) {
+			appendStoppedReply(orderId, skill);
+		}
 	}
 
 	return {
@@ -74,6 +101,8 @@ export function createCopilotStore() {
 
 			abort();
 			errorMessage = null;
+			activeOrderId = order.orderId;
+			activeSkill = options.skill ?? null;
 			isSubmitting = true;
 			const controller = new AbortController();
 			activeController = controller;
@@ -105,6 +134,7 @@ export function createCopilotStore() {
 				);
 
 				if (controller.signal.aborted) {
+					// Stop already appended COPILOT_STOPPED_REPLY via abort().
 					return false;
 				}
 
@@ -136,6 +166,7 @@ export function createCopilotStore() {
 				return true;
 			} catch (err) {
 				if (controller.signal.aborted) {
+					// Stop already appended COPILOT_STOPPED_REPLY via abort().
 					return false;
 				}
 				const message = err instanceof Error ? err.message : 'Copilot query failed.';
@@ -157,6 +188,8 @@ export function createCopilotStore() {
 			} finally {
 				if (activeController === controller) {
 					activeController = null;
+					activeOrderId = null;
+					activeSkill = null;
 					isSubmitting = false;
 				}
 			}
