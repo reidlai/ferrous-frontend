@@ -110,9 +110,10 @@
 		sessionStore.logout();
 	}
 
-	async function handleApprove() {
-		if (!activeOrder) return;
-		await store.approveProposal(sessionStore.token, fetcher, {
+	async function handleApprove(amountBrl: number): Promise<boolean> {
+		if (!activeOrder) return false;
+		return store.approveProposal(sessionStore.token, fetcher, {
+			amountBrl,
 			onUnauthorized: handleUnauthorizedApprove
 		});
 	}
