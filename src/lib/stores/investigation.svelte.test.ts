@@ -45,10 +45,14 @@ describe('Story 10.7: Investigation Store Concurrency & Preempt-and-Abort Wiring
 			)
 		);
 
-		await store.approveProposal('test-token', mockFetch as unknown as typeof fetch);
+		// Default fixture suggests R$ 29,80; AD-17 caps approve at R$ 20,00.
+		await store.approveProposal('test-token', mockFetch as unknown as typeof fetch, {
+			amountBrl: 20
+		});
 
 		expect(abortSpy).toHaveBeenCalledWith('Manual intervention');
 		expect(store.proposalStatus).toBe('approved');
+		expect(JSON.parse(String(mockFetch.mock.calls[0][1].body)).amount_cents).toBe(2000);
 	});
 
 	it('formats BRL values correctly', () => {
