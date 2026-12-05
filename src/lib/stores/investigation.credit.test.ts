@@ -3,6 +3,7 @@ import {
 	MAX_COURTESY_CREDIT_BRL,
 	createInvestigationStore,
 	formatBrl,
+	formatCapExhaustedError,
 	formatCumulativeCreditCapError,
 	formatOperatorFacingCreditError,
 	parseAlreadyIssuedBrlFromCreditError,
@@ -29,17 +30,26 @@ describe('courtesy credit BRL helpers', () => {
 	it('explains cumulative AD-17 refusals (request vs already issued)', () => {
 		expect(remainingCourtesyCreditBrl(20)).toBe(0);
 		expect(remainingCourtesyCreditBrl(10)).toBe(10);
-		const msg = formatCumulativeCreditCapError(10, 20);
+		const msg = formatCumulativeCreditCapError(10, 15);
 		expect(msg).toContain('R$ 10,00');
-		expect(msg).toContain('R$ 30,00');
+		expect(msg).toContain('R$ 25,00');
+		expect(msg).toContain('already issued R$ 15,00');
+		expect(msg).toContain('Reduce the amount');
+	});
+
+	it('uses exhausted copy when already issued consumes the full AD-17 cap', () => {
+		const msg = formatCumulativeCreditCapError(10, 20);
+		expect(msg).toContain('AD-17 cap already reached');
 		expect(msg).toContain('already issued R$ 20,00');
-		expect(msg).toContain('R$ 20,00');
+		expect(msg).not.toContain('Reduce the amount');
 	});
 
 	it('parses already-issued BRL from cumulative AD-17 error detail', () => {
-		const msg = formatCumulativeCreditCapError(10, 20);
+		const msg =
+			'Approving R$ 10,00 would bring cumulative courtesy credit to R$ 30,00 (already issued R$ 20,00), exceeding the AD-17 maximum of R$ 20,00. Reduce the amount and try again.';
 		expect(parseAlreadyIssuedBrlFromCreditError(msg)).toBe(20);
 		expect(parseAlreadyIssuedBrlFromCreditError('no issued amount here')).toBeNull();
+		expect(formatCapExhaustedError(20)).toContain('already issued R$ 20,00');
 	});
 });
 

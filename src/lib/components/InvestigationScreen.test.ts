@@ -281,17 +281,32 @@ describe('InvestigationScreen', () => {
 		render(InvestigationScreen, { props: { sessionStore, store, fetcher: mockFetch } });
 
 		await fireEvent.click(screen.getByTestId('hitl-approve-btn'));
-		expect(await screen.findByTestId('hitl-proposal-error')).toHaveTextContent('R$ 30,00');
-		// Hydrate Issued/Remaining from cumulative error even when TiDB still reports R$ 0.
+		// Hydrate Issued to cap — error becomes exhausted copy; Approve stays blocked.
+		expect(await screen.findByTestId('hitl-proposal-error')).toHaveTextContent(
+			'AD-17 cap already reached'
+		);
 		expect(screen.getByTestId('hitl-ad17-hint')).toHaveTextContent('Issued R$ 20,00');
 		expect(screen.getByTestId('hitl-ad17-hint')).toHaveTextContent('Remaining R$ 0,00');
 		expect(screen.getByTestId('order-courtesy-credit-badge')).toHaveTextContent('R$ 20,00');
+		expect(screen.getByTestId('hitl-approve-btn')).toBeDisabled();
+		expect(screen.getByTestId('hitl-approve-amount-input')).toBeDisabled();
+	});
 
-		await fireEvent.input(screen.getByTestId('hitl-approve-amount-input'), {
-			target: { value: '5' }
+	it('blocks Approve and clamps amount when AD-17 remaining is already zero', () => {
+		const base = createInvestigationStore();
+		const exhausted = createInvestigationStore(
+			base.orders.map((order, index) =>
+				index === 0 ? { ...order, courtesyCreditBrl: 20 } : { ...order }
+			)
+		);
+		render(InvestigationScreen, {
+			props: { sessionStore, store: exhausted, fetcher: vi.fn() as unknown as typeof fetch }
 		});
-		expect(screen.queryByTestId('hitl-proposal-error')).not.toBeInTheDocument();
-		expect(screen.getByTestId('hitl-approve-btn')).toHaveTextContent('Approve R$ 5,00 Credit');
+
+		expect(screen.getByTestId('hitl-ad17-hint')).toHaveTextContent('Remaining R$ 0,00');
+		expect(screen.getByTestId('hitl-ad17-hint')).toHaveTextContent('Cap already reached');
+		expect(screen.getByTestId('hitl-approve-amount-input')).toHaveValue(0);
+		expect(screen.getByTestId('hitl-approve-btn')).toBeDisabled();
 	});
 
 	it('displays an error alert when credit POST fails and allows retry', async () => {

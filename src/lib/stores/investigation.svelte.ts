@@ -285,11 +285,21 @@ export function formatCumulativeCreditCapError(
 	alreadyIssuedBrl: number
 ): string {
 	const issued = Number.isFinite(alreadyIssuedBrl) && alreadyIssuedBrl > 0 ? alreadyIssuedBrl : 0;
+	const remaining = remainingCourtesyCreditBrl(issued);
+	if (remaining <= 0) {
+		return formatCapExhaustedError(issued);
+	}
 	const total = requestBrl + issued;
 	if (issued > 0) {
 		return `Approving ${formatBrl(requestBrl)} would bring cumulative courtesy credit to ${formatBrl(total)} (already issued ${formatBrl(issued)}), exceeding the AD-17 maximum of ${formatBrl(MAX_COURTESY_CREDIT_BRL)}. Reduce the amount and try again.`;
 	}
 	return `Courtesy credit of ${formatBrl(requestBrl)} exceeds the maximum allowed limit of ${formatBrl(MAX_COURTESY_CREDIT_BRL)}. Reduce the amount and try again.`;
+}
+
+/** Operator-facing copy when AD-17 remaining headroom is zero. */
+export function formatCapExhaustedError(alreadyIssuedBrl: number): string {
+	const issued = Number.isFinite(alreadyIssuedBrl) && alreadyIssuedBrl > 0 ? alreadyIssuedBrl : 0;
+	return `AD-17 cap already reached (already issued ${formatBrl(issued)} of ${formatBrl(MAX_COURTESY_CREDIT_BRL)}). Further courtesy credits are blocked for this order.`;
 }
 
 /**
