@@ -11,6 +11,8 @@ import { PreemptAbortManager } from '$lib/streams/sseBridge';
 
 export type ApproveProposalOptions = {
 	onUnauthorized?: (orderId: string) => void;
+	/** Operator-adjusted amount (BRL). Defaults to the policy proposal amount. */
+	amountBrl?: number;
 };
 
 function shouldForceReauth(err: unknown, token: string | null): boolean {
@@ -244,6 +246,9 @@ const DEFAULT_OLIST_ORDERS: OrderCase[] = [
 	}
 ];
 
+/** AD-17 specialist courtesy-credit ceiling (2000 cents). */
+export const MAX_COURTESY_CREDIT_BRL = 20;
+
 export function formatBrl(value: number): string {
 	if (!Number.isFinite(value)) {
 		return 'R$ 0,00';
@@ -253,6 +258,19 @@ export function formatBrl(value: number): string {
 	const [whole, decimals] = absValue.toFixed(2).split('.');
 	const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 	return `${isNegative ? '-' : ''}R$ ${grouped},${decimals}`;
+}
+
+/** Map API/domain cent/$ wording into operator-facing BRL copy. */
+export function formatOperatorFacingCreditError(message: string): string {
+	const match = message.match(
+		/Courtesy credit of (\d+) cents exceeds maximum allowed limit of (\d+) cents/i
+	);
+	if (match) {
+		const attempted = Number(match[1]) / 100;
+		const limit = Number(match[2]) / 100;
+		return `Courtesy credit of ${formatBrl(attempted)} exceeds the maximum allowed limit of ${formatBrl(limit)}. Reduce the amount and try again.`;
+	}
+	return message;
 }
 
 export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OLIST_ORDERS) {
@@ -393,6 +411,21 @@ export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OL
 				return false;
 			}
 
+			const amountBrl =
+				typeof options.amountBrl === 'number' && Number.isFinite(options.amountBrl)
+					? options.amountBrl
+					: order.proposal.amountBrl;
+			if (!Number.isFinite(amountBrl) || amountBrl <= 0) {
+				errorByOrder[order.orderId] = 'Enter a positive courtesy credit amount in BRL.';
+				return false;
+			}
+			if (amountBrl > MAX_COURTESY_CREDIT_BRL) {
+				errorByOrder[order.orderId] =
+					`Courtesy credit of ${formatBrl(amountBrl)} exceeds the maximum allowed limit of ${formatBrl(MAX_COURTESY_CREDIT_BRL)}. Reduce the amount and try again.`;
+				return false;
+			}
+
+			const formattedAmount = formatBrl(amountBrl);
 			const currentEpoch = epoch;
 			proposalStatusByOrder[order.orderId] = 'submitting';
 			errorByOrder[order.orderId] = null;
@@ -403,7 +436,7 @@ export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OL
 						orderId: order.orderId,
 						orderUuid: order.orderUuid,
 						customerId: order.customerId,
-						amountBrl: order.proposal.amountBrl,
+						amountBrl,
 						reason: order.proposal.reason,
 						token: trimmedToken
 					},
@@ -418,7 +451,7 @@ export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OL
 				toast = {
 					id: nextToastId++,
 					variant: 'amber',
-					title: `Courtesy credit ${order.proposal.formattedAmount} issued`,
+					title: `Courtesy credit ${formattedAmount} issued`,
 					detail: `Order ${order.orderId} (${order.customerName}) queued for immediate disbursement.`
 				};
 				return true;
@@ -435,10 +468,11 @@ export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OL
 					return false;
 				}
 
-				errorByOrder[order.orderId] =
+				const raw =
 					err instanceof CommandError || err instanceof Error
 						? err.message
 						: 'Failed to issue courtesy credit.';
+				errorByOrder[order.orderId] = formatOperatorFacingCreditError(raw);
 				return false;
 			}
 		},

@@ -1,12 +1,16 @@
 <script lang="ts">
 	import type { CreditProposal } from '$lib/api/orders';
-	import type { ProposalStatus } from '$lib/stores/investigation.svelte';
+	import {
+		MAX_COURTESY_CREDIT_BRL,
+		formatBrl,
+		type ProposalStatus
+	} from '$lib/stores/investigation.svelte';
 
 	interface HitlProposalCardProps {
 		proposal: CreditProposal;
 		status: ProposalStatus;
 		errorMessage: string | null;
-		onApprove: () => void | Promise<unknown>;
+		onApprove: (amountBrl: number) => boolean | Promise<boolean>;
 		onDismiss: () => void;
 	}
 
@@ -14,11 +18,59 @@
 
 	const isSubmitting = $derived(status === 'submitting');
 	const isResolved = $derived(status === 'approved' || status === 'dismissed');
-	const hasValidAmount = $derived(
-		typeof proposal.amountBrl === 'number' &&
-			Number.isFinite(proposal.amountBrl) &&
-			proposal.amountBrl > 0
+
+	/** Policy suggestion may exceed AD-17; approve amount defaults to the capped value. */
+	function defaultApproveAmount(suggested: number): number {
+		if (!Number.isFinite(suggested) || suggested <= 0) return 0;
+		return Math.min(suggested, MAX_COURTESY_CREDIT_BRL);
+	}
+
+	let approveAmountBrl = $state(0);
+	let committedAmountBrl = $state<number | null>(null);
+	let localError = $state<string | null>(null);
+	let lastProposalKey = $state('');
+
+	$effect(() => {
+		const key = `${proposal.policyCode}:${proposal.amountBrl}:${proposal.formattedAmount}`;
+		if (key !== lastProposalKey) {
+			lastProposalKey = key;
+			approveAmountBrl = defaultApproveAmount(proposal.amountBrl);
+			committedAmountBrl = null;
+			localError = null;
+		}
+	});
+
+	const displayAmountBrl = $derived(committedAmountBrl ?? approveAmountBrl);
+	const formattedApproveAmount = $derived(formatBrl(displayAmountBrl));
+	const suggestedExceedsCap = $derived(
+		Number.isFinite(proposal.amountBrl) && proposal.amountBrl > MAX_COURTESY_CREDIT_BRL
 	);
+	const hasValidAmount = $derived(Number.isFinite(approveAmountBrl) && approveAmountBrl > 0);
+	const displayError = $derived(localError ?? errorMessage);
+
+	function handleAmountInput(event: Event) {
+		const raw = (event.currentTarget as HTMLInputElement).value;
+		const parsed = Number.parseFloat(raw.replace(',', '.'));
+		approveAmountBrl = Number.isFinite(parsed) ? parsed : 0;
+		localError = null;
+	}
+
+	async function handleApproveClick() {
+		if (isSubmitting || isResolved) return;
+		if (!Number.isFinite(approveAmountBrl) || approveAmountBrl <= 0) {
+			localError = 'Enter a positive courtesy credit amount in BRL.';
+			return;
+		}
+		if (approveAmountBrl > MAX_COURTESY_CREDIT_BRL) {
+			localError = `Courtesy credit of ${formatBrl(approveAmountBrl)} exceeds the maximum allowed limit of ${formatBrl(MAX_COURTESY_CREDIT_BRL)}. Reduce the amount and try again.`;
+			return;
+		}
+		localError = null;
+		const ok = await onApprove(approveAmountBrl);
+		if (ok) {
+			committedAmountBrl = approveAmountBrl;
+		}
+	}
 </script>
 
 <section
@@ -40,18 +92,55 @@
 
 	<div class="mt-2.5 flex items-baseline justify-between gap-2">
 		<p class="text-xs text-zinc-300">{proposal.reason}</p>
-		<span class="shrink-0 font-mono text-sm font-semibold text-amber-300">
+		<span
+			data-testid="hitl-suggested-amount"
+			class="shrink-0 font-mono text-sm font-semibold text-amber-300"
+		>
 			{proposal.formattedAmount}
 		</span>
 	</div>
 
-	{#if errorMessage}
+	{#if !isResolved}
+		<div class="mt-3 space-y-1.5">
+			<label
+				for="hitl-approve-amount"
+				class="block font-mono text-[10px] font-semibold tracking-wider text-zinc-400 uppercase"
+			>
+				Credit to approve
+			</label>
+			<div class="flex items-center gap-2">
+				<span class="font-mono text-xs text-zinc-400">R$</span>
+				<input
+					id="hitl-approve-amount"
+					data-testid="hitl-approve-amount-input"
+					type="number"
+					inputmode="decimal"
+					min="0.01"
+					max={MAX_COURTESY_CREDIT_BRL}
+					step="0.01"
+					value={approveAmountBrl}
+					disabled={isSubmitting}
+					oninput={handleAmountInput}
+					aria-describedby="hitl-approve-amount-hint"
+					class="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 font-mono text-xs text-zinc-100 focus:border-amber-500 focus:outline-none disabled:opacity-60"
+				/>
+			</div>
+			<p id="hitl-approve-amount-hint" class="text-[10px] text-zinc-500">
+				AD-17 specialist cap: {formatBrl(MAX_COURTESY_CREDIT_BRL)}
+				{#if suggestedExceedsCap}
+					· Policy suggested {proposal.formattedAmount} — reduce to approve.
+				{/if}
+			</p>
+		</div>
+	{/if}
+
+	{#if displayError}
 		<div
 			role="alert"
 			data-testid="hitl-proposal-error"
 			class="mt-3 rounded-lg border border-red-500/40 bg-red-950/60 px-3 py-2 text-xs text-red-200"
 		>
-			{errorMessage}
+			{displayError}
 		</div>
 	{/if}
 
@@ -60,7 +149,7 @@
 			data-testid="hitl-proposal-approved"
 			class="mt-3 flex items-center justify-between rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200"
 		>
-			<span>Approved · {proposal.formattedAmount} Credit Dispatched</span>
+			<span>Approved · {formattedApproveAmount} Credit Dispatched</span>
 			<span class="font-mono text-[10px] text-amber-300/80 uppercase">Committed</span>
 		</div>
 	{:else if status === 'dismissed'}
@@ -77,10 +166,12 @@
 				data-testid="hitl-approve-btn"
 				disabled={isSubmitting || isResolved || !hasValidAmount}
 				aria-busy={isSubmitting}
-				onclick={onApprove}
+				onclick={handleApproveClick}
 				class="flex-1 rounded-lg bg-amber-500 px-3 py-2 text-xs font-semibold text-zinc-950 transition hover:bg-amber-400 focus:ring-2 focus:ring-amber-400/60 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
 			>
-				{isSubmitting ? `Approving ${proposal.formattedAmount}...` : `Approve ${proposal.formattedAmount} Credit`}
+				{isSubmitting
+					? `Approving ${formattedApproveAmount}...`
+					: `Approve ${formattedApproveAmount} Credit`}
 			</button>
 
 			<button
