@@ -412,6 +412,14 @@
 				</div>
 			</div>
 
+			{#if typeof activeOrder.courtesyCreditBrl === 'number' && activeOrder.courtesyCreditBrl > 0}
+				<div class="mt-4" data-testid="order-courtesy-credit-badge">
+					<span class="rounded bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-300">
+						Courtesy Credit Issued: {formatBrl(activeOrder.courtesyCreditBrl)}
+					</span>
+				</div>
+			{/if}
+
 			<!-- Payment Legs (olist_order_payments) -->
 			{#if activeOrder.payments && activeOrder.payments.length > 0}
 				<div class="mt-5" data-testid="order-payments-card">
@@ -419,11 +427,6 @@
 						<h2 class="font-mono text-xs font-semibold tracking-wider text-zinc-400 uppercase">
 							Payment Legs (olist_order_payments)
 						</h2>
-						{#if typeof activeOrder.courtesyCreditBrl === 'number' && activeOrder.courtesyCreditBrl > 0}
-							<span class="rounded bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-300">
-								Courtesy Credit: {formatBrl(activeOrder.courtesyCreditBrl)}
-							</span>
-						{/if}
 					</div>
 					<div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
 						{#each activeOrder.payments as payment (payment.paymentSequential)}
@@ -500,8 +503,10 @@
 					proposal={activeOrder.proposal}
 					status={store.proposalStatus}
 					errorMessage={store.proposalError}
+					alreadyIssuedBrl={activeOrder.courtesyCreditBrl ?? 0}
 					onApprove={handleApprove}
 					onDismiss={() => store.dismissProposal()}
+					onClearError={() => store.clearProposalError()}
 				/>
 			</div>
 		{:else}
