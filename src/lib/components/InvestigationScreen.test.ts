@@ -227,6 +227,60 @@ describe('InvestigationScreen', () => {
 		expect(mockFetch).not.toHaveBeenCalled();
 	});
 
+	it('explains cumulative AD-17 when already issued credit leaves too little headroom', async () => {
+		const base = createInvestigationStore();
+		const issuedStore = createInvestigationStore(
+			base.orders.map((order, index) =>
+				index === 0 ? { ...order, courtesyCreditBrl: 15 } : { ...order }
+			)
+		);
+		const mockFetch = vi.fn() as unknown as typeof fetch;
+		render(InvestigationScreen, {
+			props: { sessionStore, store: issuedStore, fetcher: mockFetch }
+		});
+
+		expect(screen.getByTestId('order-courtesy-credit-badge')).toHaveTextContent('R$ 15,00');
+		expect(screen.getByTestId('hitl-ad17-hint')).toHaveTextContent('Already issued R$ 15,00');
+		expect(screen.getByTestId('hitl-ad17-hint')).toHaveTextContent('Remaining R$ 5,00');
+		// Default approve amount clamps to remaining headroom.
+		expect(screen.getByTestId('hitl-approve-amount-input')).toHaveValue(5);
+		expect(screen.getByTestId('hitl-approve-btn')).toHaveTextContent('Approve R$ 5,00 Credit');
+
+		await fireEvent.input(screen.getByTestId('hitl-approve-amount-input'), {
+			target: { value: '10' }
+		});
+		await fireEvent.click(screen.getByTestId('hitl-approve-btn'));
+
+		const errorAlert = await screen.findByTestId('hitl-proposal-error');
+		expect(errorAlert).toHaveTextContent('R$ 10,00');
+		expect(errorAlert).toHaveTextContent('R$ 25,00');
+		expect(errorAlert).toHaveTextContent('already issued R$ 15,00');
+		expect(mockFetch).not.toHaveBeenCalled();
+	});
+
+	it('clears a stale API cap error when the operator edits the approve amount', async () => {
+		const mockFetch = vi.fn(async () =>
+			new Response(
+				JSON.stringify({
+					detail:
+						'Approving R$ 10,00 would bring cumulative courtesy credit to R$ 30,00 (already issued R$ 20,00), exceeding the AD-17 maximum of R$ 20,00. Reduce the amount and try again.'
+				}),
+				{ status: 400, headers: { 'Content-Type': 'application/json' } }
+			)
+		) as unknown as typeof fetch;
+
+		render(InvestigationScreen, { props: { sessionStore, store, fetcher: mockFetch } });
+
+		await fireEvent.click(screen.getByTestId('hitl-approve-btn'));
+		expect(await screen.findByTestId('hitl-proposal-error')).toHaveTextContent('R$ 30,00');
+
+		await fireEvent.input(screen.getByTestId('hitl-approve-amount-input'), {
+			target: { value: '5' }
+		});
+		expect(screen.queryByTestId('hitl-proposal-error')).not.toBeInTheDocument();
+		expect(screen.getByTestId('hitl-approve-btn')).toHaveTextContent('Approve R$ 5,00 Credit');
+	});
+
 	it('displays an error alert when credit POST fails and allows retry', async () => {
 		const mockFetch = vi
 			.fn()

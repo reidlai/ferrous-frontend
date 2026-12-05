@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
 	MAX_COURTESY_CREDIT_BRL,
 	formatBrl,
-	formatOperatorFacingCreditError
+	formatCumulativeCreditCapError,
+	formatOperatorFacingCreditError,
+	remainingCourtesyCreditBrl
 } from './investigation.svelte';
 
 describe('courtesy credit BRL helpers', () => {
@@ -20,5 +22,15 @@ describe('courtesy credit BRL helpers', () => {
 		expect(rewritten).toContain('R$ 20,00');
 		expect(rewritten).not.toContain('cents');
 		expect(rewritten).not.toContain('$20.00');
+	});
+
+	it('explains cumulative AD-17 refusals (request vs already issued)', () => {
+		expect(remainingCourtesyCreditBrl(20)).toBe(0);
+		expect(remainingCourtesyCreditBrl(10)).toBe(10);
+		const msg = formatCumulativeCreditCapError(10, 20);
+		expect(msg).toContain('R$ 10,00');
+		expect(msg).toContain('R$ 30,00');
+		expect(msg).toContain('already issued R$ 20,00');
+		expect(msg).toContain('R$ 20,00');
 	});
 });

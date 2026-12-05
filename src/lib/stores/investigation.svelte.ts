@@ -262,15 +262,34 @@ export function formatBrl(value: number): string {
 
 /** Map API/domain cent/$ wording into operator-facing BRL copy. */
 export function formatOperatorFacingCreditError(message: string): string {
-	const match = message.match(
+	const centsMatch = message.match(
 		/Courtesy credit of (\d+) cents exceeds maximum allowed limit of (\d+) cents/i
 	);
-	if (match) {
-		const attempted = Number(match[1]) / 100;
-		const limit = Number(match[2]) / 100;
+	if (centsMatch) {
+		const attempted = Number(centsMatch[1]) / 100;
+		const limit = Number(centsMatch[2]) / 100;
 		return `Courtesy credit of ${formatBrl(attempted)} exceeds the maximum allowed limit of ${formatBrl(limit)}. Reduce the amount and try again.`;
 	}
 	return message;
+}
+
+/** AD-17 remaining headroom given already-issued courtesy credit. */
+export function remainingCourtesyCreditBrl(alreadyIssuedBrl: number): number {
+	const issued = Number.isFinite(alreadyIssuedBrl) && alreadyIssuedBrl > 0 ? alreadyIssuedBrl : 0;
+	return Math.max(0, MAX_COURTESY_CREDIT_BRL - issued);
+}
+
+/** Operator-facing cumulative AD-17 refusal (request + already issued). */
+export function formatCumulativeCreditCapError(
+	requestBrl: number,
+	alreadyIssuedBrl: number
+): string {
+	const issued = Number.isFinite(alreadyIssuedBrl) && alreadyIssuedBrl > 0 ? alreadyIssuedBrl : 0;
+	const total = requestBrl + issued;
+	if (issued > 0) {
+		return `Approving ${formatBrl(requestBrl)} would bring cumulative courtesy credit to ${formatBrl(total)} (already issued ${formatBrl(issued)}), exceeding the AD-17 maximum of ${formatBrl(MAX_COURTESY_CREDIT_BRL)}. Reduce the amount and try again.`;
+	}
+	return `Courtesy credit of ${formatBrl(requestBrl)} exceeds the maximum allowed limit of ${formatBrl(MAX_COURTESY_CREDIT_BRL)}. Reduce the amount and try again.`;
 }
 
 export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OLIST_ORDERS) {
@@ -419,9 +438,16 @@ export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OL
 				errorByOrder[order.orderId] = 'Enter a positive courtesy credit amount in BRL.';
 				return false;
 			}
-			if (amountBrl > MAX_COURTESY_CREDIT_BRL) {
-				errorByOrder[order.orderId] =
-					`Courtesy credit of ${formatBrl(amountBrl)} exceeds the maximum allowed limit of ${formatBrl(MAX_COURTESY_CREDIT_BRL)}. Reduce the amount and try again.`;
+			const alreadyIssuedBrl =
+				typeof order.courtesyCreditBrl === 'number' && Number.isFinite(order.courtesyCreditBrl)
+					? Math.max(0, order.courtesyCreditBrl)
+					: 0;
+			const remainingBrl = remainingCourtesyCreditBrl(alreadyIssuedBrl);
+			if (amountBrl > remainingBrl) {
+				errorByOrder[order.orderId] = formatCumulativeCreditCapError(
+					amountBrl,
+					alreadyIssuedBrl
+				);
 				return false;
 			}
 
@@ -448,6 +474,14 @@ export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OL
 				}
 
 				proposalStatusByOrder[order.orderId] = 'approved';
+				orders = orders.map((entry) =>
+					entry.orderId === order.orderId
+						? {
+								...entry,
+								courtesyCreditBrl: alreadyIssuedBrl + amountBrl
+							}
+						: entry
+				);
 				toast = {
 					id: nextToastId++,
 					variant: 'amber',
@@ -488,6 +522,12 @@ export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OL
 				return;
 			}
 			proposalStatusByOrder[order.orderId] = 'dismissed';
+			errorByOrder[order.orderId] = null;
+		},
+
+		clearProposalError() {
+			const order = activeOrder;
+			if (!order) return;
 			errorByOrder[order.orderId] = null;
 		},
 
