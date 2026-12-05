@@ -292,6 +292,18 @@ export function formatCumulativeCreditCapError(
 	return `Courtesy credit of ${formatBrl(requestBrl)} exceeds the maximum allowed limit of ${formatBrl(MAX_COURTESY_CREDIT_BRL)}. Reduce the amount and try again.`;
 }
 
+/**
+ * Extract already-issued BRL from a cumulative AD-17 error detail
+ * (e.g. "... (already issued R$ 20,00), exceeding ...").
+ */
+export function parseAlreadyIssuedBrlFromCreditError(message: string): number | null {
+	const match = message.match(/already issued R\$\s*([\d.]+),(\d{2})/i);
+	if (!match) return null;
+	const whole = match[1].replace(/\./g, '');
+	const value = Number(`${whole}.${match[2]}`);
+	return Number.isFinite(value) ? value : null;
+}
+
 export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OLIST_ORDERS) {
 	const abortManager = new PreemptAbortManager();
 	let orders = $state<OrderCase[]>(initialOrders);
@@ -506,7 +518,18 @@ export function createInvestigationStore(initialOrders: OrderCase[] = DEFAULT_OL
 					err instanceof CommandError || err instanceof Error
 						? err.message
 						: 'Failed to issue courtesy credit.';
-				errorByOrder[order.orderId] = formatOperatorFacingCreditError(raw);
+				const facing = formatOperatorFacingCreditError(raw);
+				errorByOrder[order.orderId] = facing;
+				// TiDB/olist reads often still report R$ 0 issued while SierraDB already
+				// holds lifetime credit — hydrate from the cumulative AD-17 detail.
+				const issuedFromError = parseAlreadyIssuedBrlFromCreditError(facing);
+				if (issuedFromError !== null && issuedFromError > (order.courtesyCreditBrl ?? 0)) {
+					orders = orders.map((entry) =>
+						entry.orderId === order.orderId
+							? { ...entry, courtesyCreditBrl: issuedFromError }
+							: entry
+					);
+				}
 				return false;
 			}
 		},

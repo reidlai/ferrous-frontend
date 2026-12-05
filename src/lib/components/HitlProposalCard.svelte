@@ -32,9 +32,19 @@
 	const isSubmitting = $derived(status === 'submitting');
 	const isResolved = $derived(status === 'approved' || status === 'dismissed');
 
-	const issuedBrl = $derived(
+	const issuedFromProp = $derived(
 		Number.isFinite(alreadyIssuedBrl) && alreadyIssuedBrl > 0 ? alreadyIssuedBrl : 0
 	);
+	/** Prefer order prop; fall back to parsing cumulative error so Issued/Remaining appear immediately. */
+	const issuedFromError = $derived.by(() => {
+		if (!errorMessage) return 0;
+		const match = errorMessage.match(/already issued R\$\s*([\d.]+),(\d{2})/i);
+		if (!match) return 0;
+		const whole = match[1].replace(/\./g, '');
+		const value = Number(`${whole}.${match[2]}`);
+		return Number.isFinite(value) ? value : 0;
+	});
+	const issuedBrl = $derived(Math.max(issuedFromProp, issuedFromError));
 	const remainingBrl = $derived(remainingCourtesyCreditBrl(issuedBrl));
 
 	/** Policy suggestion may exceed remaining AD-17 headroom; approve defaults to the capped value. */
@@ -147,12 +157,10 @@
 				/>
 			</div>
 			<p id="hitl-approve-amount-hint" class="text-[10px] text-zinc-500" data-testid="hitl-ad17-hint">
-				AD-17 specialist cap: {formatBrl(MAX_COURTESY_CREDIT_BRL)}
-				{#if issuedBrl > 0}
-					· Already issued {formatBrl(issuedBrl)} · Remaining {formatBrl(remainingBrl)}
-				{/if}
+				AD-17 · Issued {formatBrl(issuedBrl)} · Remaining {formatBrl(remainingBrl)} · Cap
+				{formatBrl(MAX_COURTESY_CREDIT_BRL)}
 				{#if suggestedExceedsCap && remainingBrl > 0}
-					· Policy suggested {proposal.formattedAmount} — reduce to approve.
+					· Policy suggested {proposal.formattedAmount} — reduce to remaining.
 				{/if}
 				{#if capExhausted}
 					· Cap already reached; further credits are blocked.
