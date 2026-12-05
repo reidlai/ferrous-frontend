@@ -3,6 +3,7 @@
 	import {
 		MAX_COURTESY_CREDIT_BRL,
 		formatBrl,
+		formatCapExhaustedError,
 		formatCumulativeCreditCapError,
 		remainingCourtesyCreditBrl,
 		type ProposalStatus
@@ -57,15 +58,29 @@
 	let committedAmountBrl = $state<number | null>(null);
 	let localError = $state<string | null>(null);
 	let lastProposalKey = $state('');
+	let lastRemainingBrl = $state<number | null>(null);
 
 	$effect(() => {
-		// Proposal identity only — do not reset on already-issued bumps after Approve.
+		// Proposal identity — reset when the policy suggestion changes.
 		const key = `${proposal.policyCode}:${proposal.amountBrl}:${proposal.formattedAmount}`;
 		if (key !== lastProposalKey) {
 			lastProposalKey = key;
 			approveAmountBrl = defaultApproveAmount(proposal.amountBrl, remainingBrl);
 			committedAmountBrl = null;
 			localError = null;
+			lastRemainingBrl = remainingBrl;
+		}
+	});
+
+	$effect(() => {
+		// Only clamp when Remaining shrinks (issued hydrate), not when the operator
+		// types above remaining — Approve still validates that case.
+		if (status === 'approved' || status === 'dismissed') return;
+		const previous = lastRemainingBrl;
+		lastRemainingBrl = remainingBrl;
+		if (previous === null || remainingBrl >= previous) return;
+		if (approveAmountBrl > remainingBrl) {
+			approveAmountBrl = remainingBrl > 0 ? remainingBrl : 0;
 		}
 	});
 
@@ -75,8 +90,14 @@
 		Number.isFinite(proposal.amountBrl) && proposal.amountBrl > remainingBrl
 	);
 	const hasValidAmount = $derived(Number.isFinite(approveAmountBrl) && approveAmountBrl > 0);
-	const displayError = $derived(localError ?? errorMessage);
 	const capExhausted = $derived(remainingBrl <= 0);
+	const displayError = $derived.by(() => {
+		const raw = localError ?? errorMessage;
+		if (!raw) return null;
+		// Cap exhausted: never keep "Reduce the amount and try again" — nothing remains.
+		if (capExhausted) return formatCapExhaustedError(issuedBrl);
+		return raw;
+	});
 
 	function handleAmountInput(event: Event) {
 		const raw = (event.currentTarget as HTMLInputElement).value;
@@ -87,7 +108,7 @@
 	}
 
 	async function handleApproveClick() {
-		if (isSubmitting || isResolved) return;
+		if (isSubmitting || isResolved || capExhausted) return;
 		if (!Number.isFinite(approveAmountBrl) || approveAmountBrl <= 0) {
 			localError = 'Enter a positive courtesy credit amount in BRL.';
 			return;
