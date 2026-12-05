@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	MAX_COURTESY_CREDIT_BRL,
+	createInvestigationStore,
 	formatBrl,
 	formatCumulativeCreditCapError,
 	formatOperatorFacingCreditError,
+	parseAlreadyIssuedBrlFromCreditError,
 	remainingCourtesyCreditBrl
 } from './investigation.svelte';
 
@@ -32,5 +34,35 @@ describe('courtesy credit BRL helpers', () => {
 		expect(msg).toContain('R$ 30,00');
 		expect(msg).toContain('already issued R$ 20,00');
 		expect(msg).toContain('R$ 20,00');
+	});
+
+	it('parses already-issued BRL from cumulative AD-17 error detail', () => {
+		const msg = formatCumulativeCreditCapError(10, 20);
+		expect(parseAlreadyIssuedBrlFromCreditError(msg)).toBe(20);
+		expect(parseAlreadyIssuedBrlFromCreditError('no issued amount here')).toBeNull();
+	});
+});
+
+describe('approveProposal hydrates issued courtesy from AD-17 error', () => {
+	it('updates courtesyCreditBrl when API reports already issued above the read model', async () => {
+		const store = createInvestigationStore();
+		const orderId = store.activeOrderId;
+		expect(store.activeOrder?.courtesyCreditBrl ?? 0).toBe(0);
+
+		const mockFetch = vi.fn(async () =>
+			new Response(
+				JSON.stringify({
+					detail:
+						'Approving R$ 10,00 would bring cumulative courtesy credit to R$ 30,00 (already issued R$ 20,00), exceeding the AD-17 maximum of R$ 20,00. Reduce the amount and try again.',
+					code: 'CourtesyCreditExceeded'
+				}),
+				{ status: 400, headers: { 'Content-Type': 'application/json' } }
+			)
+		) as unknown as typeof fetch;
+
+		const ok = await store.approveProposal('test-token', mockFetch, { amountBrl: 10 });
+		expect(ok).toBe(false);
+		expect(store.proposalError).toContain('already issued R$ 20,00');
+		expect(store.orders.find((o) => o.orderId === orderId)?.courtesyCreditBrl).toBe(20);
 	});
 });

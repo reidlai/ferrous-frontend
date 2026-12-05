@@ -120,6 +120,14 @@ describe('InvestigationScreen', () => {
 		expect(screen.queryByTestId('thought-accordion-body')).not.toBeInTheDocument();
 	});
 
+	it('always shows AD-17 Issued / Remaining / Cap on the HITL hint (including Issued R$ 0,00)', () => {
+		render(InvestigationScreen, { props: { sessionStore, store } });
+		const hint = screen.getByTestId('hitl-ad17-hint');
+		expect(hint).toHaveTextContent('Issued R$ 0,00');
+		expect(hint).toHaveTextContent('Remaining R$ 20,00');
+		expect(hint).toHaveTextContent('Cap R$ 20,00');
+	});
+
 	it('defaults Approve to AD-17 cap R$ 20,00 when policy suggests R$ 29,80, guards double-submit, and shows amber toast', async () => {
 		let resolveFetch!: (value: Response) => void;
 		const pendingResponse = new Promise<Response>((resolve) => {
@@ -240,8 +248,9 @@ describe('InvestigationScreen', () => {
 		});
 
 		expect(screen.getByTestId('order-courtesy-credit-badge')).toHaveTextContent('R$ 15,00');
-		expect(screen.getByTestId('hitl-ad17-hint')).toHaveTextContent('Already issued R$ 15,00');
+		expect(screen.getByTestId('hitl-ad17-hint')).toHaveTextContent('Issued R$ 15,00');
 		expect(screen.getByTestId('hitl-ad17-hint')).toHaveTextContent('Remaining R$ 5,00');
+		expect(screen.getByTestId('hitl-ad17-hint')).toHaveTextContent('Cap R$ 20,00');
 		// Default approve amount clamps to remaining headroom.
 		expect(screen.getByTestId('hitl-approve-amount-input')).toHaveValue(5);
 		expect(screen.getByTestId('hitl-approve-btn')).toHaveTextContent('Approve R$ 5,00 Credit');
@@ -273,6 +282,10 @@ describe('InvestigationScreen', () => {
 
 		await fireEvent.click(screen.getByTestId('hitl-approve-btn'));
 		expect(await screen.findByTestId('hitl-proposal-error')).toHaveTextContent('R$ 30,00');
+		// Hydrate Issued/Remaining from cumulative error even when TiDB still reports R$ 0.
+		expect(screen.getByTestId('hitl-ad17-hint')).toHaveTextContent('Issued R$ 20,00');
+		expect(screen.getByTestId('hitl-ad17-hint')).toHaveTextContent('Remaining R$ 0,00');
+		expect(screen.getByTestId('order-courtesy-credit-badge')).toHaveTextContent('R$ 20,00');
 
 		await fireEvent.input(screen.getByTestId('hitl-approve-amount-input'), {
 			target: { value: '5' }
